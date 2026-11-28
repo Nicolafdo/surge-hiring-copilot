@@ -171,12 +171,21 @@ function ApplyForm() {
       p_cv_path: path,
       p_cv_filename: file.name,
     });
-    setBusy(false);
     if (error) {
+      setBusy(false);
       console.error(error);
       setErrors([friendly(error.message)]);
       return;
     }
+    try {
+      // file safety check; the result is for HR and is not shown to the candidate
+      await supabase.functions.invoke("validate-cv", {
+        body: { application_id: appId },
+      });
+    } catch {
+      /* the check can be re-run later */
+    }
+    setBusy(false);
     setRef(appId.slice(0, 8));
     setState("done");
   }
