@@ -1,0 +1,272 @@
+"use client";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+import RoleGuard from "@/lib/components/RoleGuard";
+import { CV_CHECK, STAGE } from "@/lib/labels";
+
+type App = {
+  application_id: string;
+  vacancy_id: string;
+  vacancy_title: string;
+  status: string;
+  applied_at: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  cv_path: string;
+  cv_filename: string;
+  cv_size_bytes: number;
+  cv_status: string;
+  cv_hold_reason: string | null;
+  ai_consent: boolean | null;
+  consent_notice_version: string | null;
+  consented_at: string | null;
+};
+type Hist = {
+  changed_at: string;
+  from_stage: string | null;
+  to_stage: string;
+  changed_role: string;
+  changed_by_name: string | null;
+  reason: string | null;
+};
+type Move = { to_stage: string; reason_required: boolean };
+
+const MOVE_LABEL: Record<string, string> = {
+  hr_screen: "Start HR screening",
+  hr_shortlisted: "Add to shortlist",
+  not_selected: "Mark as not selected",
+};
+
+function friendly(m: string) {
+  const s = m.toLowerCase();
+  if (s.includes("not allowed"))
+    return "This application has already changed stage. Reload the page and try again.";
+  if (s.includes("reason is required"))
+    return "A reason is required for this move.";
+  return "Could not move the application. Please try again.";
+}
+
+function Detail() {
+  const id = useSearchParams().get("id");
+  const [app, setApp] = useState<App | null>(null);
+  const [hist, setHist] = useState<Hist[]>([]);
+  const [moves, setMoves] = useState<Move[]>([]);
+  const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
+  const [pending, setPending] = useState<Move | null>(null);
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cvUrl, setCvUrl] = useState("");
+
+  const load = useCallback(async () => {
+    if (!id) {
+      setState("missing");
+      return;
+    }
+    const [a, h] = await Promise.all([
+      supabase.rpc("hr_get_application", { p_id: id }),
+      supabase.rpc("hr_application_history", { p_id: id }),
+    ]);
+    const row = (a.data as App[] | null)?.[0];
+    if (a.error || !row) {
+      setState("missing");
+      return;
+    }
+    const m = await supabase.rpc("allowed_moves", { p_stage: row.status });
+    setApp(row);
+    setHist((h.data as Hist[]) ?? []);
+    setMoves((m.data as Move[]) ?? []);
+    setState("ok");
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function doMove(m: Move) {
+    if (!app) return;
+    if (m.reason_required && !reason.trim()) {
+      setMsg("Enter a reason for this move.");
+      return;
+    }
+    setMsg("");
+    setBusy(true);
+    const { error } = await supabase.rpc("move_application_stage", {
+      p_application_id: app.application_id,
+      p_to_stage: m.to_stage,
+      p_reason: reason.trim() || null,
+    });
+    setBusy(false);
+    if (error) {
+      console.error(error);
+      setMsg(friendly(error.message));
+      return;
+    }
+    setPending(null);
+    setReason("");
+    setCvUrl("");
+    await load();
+  }
+
+  function choose(m: Move) {
+    setMsg("");
+    if (m.reason_required) setPending(m);
+    else void doMove(m);
+  }
+
+  async function prepareCv() {
+    if (!app) return;
+    const { data, error } = await supabase.storage
+      .from("cvs")
+      .createSignedUrl(app.cv_path, 60);
+    if (error || !data) {
+      console.error(error);
+      setMsg("Could not open the CV file.");
+      return;
+    }
+    setCvUrl(data.signedUrl);
+  }
+
+  if (state === "loading") return <p className="p-8">Loading…</p>;
+  if (state === "missing" || !app)
+    return (
+      <main className="p-8">
+        <p role="alert">Application not found.</p>
+        <Link href="/applications/">Back</Link>
+      </main>
+    );
+
+  return (
+    <main className="p-8">
+      <p>
+        <Link href="/applications/">← All applications</Link>
+      </p>
+      <h1>{app.full_name}</h1>
+      <p>
+        Applied for {app.vacancy_title} on{" "}
+        {new Date(app.applied_at).toLocaleString()}
+      </p>
+      <p>
+        <strong>Stage: {STAGE[app.status] ?? app.status}</strong>
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        {app.email} · {app.phone}
+      </p>
+
+      <h2>AI consent</h2>
+      <p>
+        {app.ai_consent === null
+          ? "Not recorded"
+          : app.ai_consent
+            ? "Agreed to AI-assisted screening"
+            : "Declined – manual review only"}
+        {app.consented_at &&
+          ` (notice ${app.consent_notice_version}, ${new Date(app.consented_at).toLocaleString()})`}
+      </p>
+
+      <h2>CV</h2>
+      <p>
+        {app.cv_filename} · safety check:{" "}
+        {CV_CHECK[app.cv_status] ?? app.cv_status}
+      </p>
+      {app.cv_status === "held" && (
+        <p role="alert">
+          The automatic safety check held this CV: {app.cv_hold_reason}. Open it
+          with care, as it may contain hidden content.
+        </p>
+      )}
+      {cvUrl ? (
+        <p>
+          <a href={cvUrl} target="_blank" rel="noopener noreferrer">
+            Open CV (link valid for 1 minute)
+          </a>
+        </p>
+      ) : (
+        <p>
+          <button onClick={prepareCv}>Get CV link</button>
+        </p>
+      )}
+
+      <h2>Move this application</h2>
+      {moves.length === 0 && (
+        <p>No further moves are available at this stage.</p>
+      )}
+      {!pending &&
+        moves.map((m) => (
+          <button key={m.to_stage} disabled={busy} onClick={() => choose(m)}>
+            {MOVE_LABEL[m.to_stage] ?? STAGE[m.to_stage] ?? m.to_stage}
+          </button>
+        ))}
+      {pending && (
+        <div className="my-4 border p-4">
+          <p>
+            Reason (required) for: {STAGE[pending.to_stage] ?? pending.to_stage}
+          </p>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={1000}
+            rows={3}
+          />
+          <p>
+            <button disabled={busy} onClick={() => doMove(pending)}>
+              {busy ? "Saving…" : "Confirm"}
+            </button>{" "}
+            <button
+              disabled={busy}
+              onClick={() => {
+                setPending(null);
+                setReason("");
+                setMsg("");
+              }}
+            >
+              Cancel
+            </button>
+          </p>
+        </div>
+      )}
+      {msg && <p role="alert">{msg}</p>}
+
+      <h2>History</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>From</th>
+            <th>To</th>
+            <th>By</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {hist.map((h, i) => (
+            <tr key={i}>
+              <td>{new Date(h.changed_at).toLocaleString()}</td>
+              <td>
+                {h.from_stage ? (STAGE[h.from_stage] ?? h.from_stage) : "—"}
+              </td>
+              <td>{STAGE[h.to_stage] ?? h.to_stage}</td>
+              <td>{h.changed_by_name ?? h.changed_role}</td>
+              <td>{h.reason ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </main>
+  );
+}
+
+export default function Page() {
+  return (
+    <RoleGuard allow={["hr"]}>
+      <Suspense fallback={<p className="p-8">Loading…</p>}>
+        <Detail />
+      </Suspense>
+    </RoleGuard>
+  );
+}

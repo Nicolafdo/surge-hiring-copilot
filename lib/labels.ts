@@ -17,3 +17,22 @@ export const LEVEL: Record<string, string> = {
   senior: "Senior",
   lead: "Lead",
 };
+
+export const STAGE: Record<string, string> = {
+  applied: "Applied",
+  hr_screen: "HR screening",
+  hr_shortlisted: "HR shortlisted",
+  interview_invited: "Interview invited",
+  interview: "Interview",
+  final_review: "Final review",
+  offer: "Offer",
+  hired: "Hired",
+  not_selected: "Not selected",
+  withdrawn: "Withdrawn",
+};
+
+export const CV_CHECK: Record<string, string> = {
+  pending_validation: "Check pending",
+  valid: "Passed",
+  held: "Held for review",
+};
