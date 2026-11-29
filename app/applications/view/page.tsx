@@ -33,6 +33,30 @@ type Hist = {
   reason: string | null;
 };
 type Move = { to_stage: string; reason_required: boolean };
+type Profile = {
+  summary: string;
+  total_experience_years: number | null;
+  skills: string[];
+  experience: {
+    title: string;
+    employer: string;
+    years: number | null;
+    highlights: string[];
+  }[];
+  education: { level: string; field: string }[];
+  certifications: string[];
+  languages: string[];
+};
+type Ai = {
+  status: string;
+  profile: Profile | null;
+  blinded_text: string | null;
+  redactions: Record<string, number> | null;
+  failure_reason: string | null;
+  provider: string | null;
+  model: string | null;
+  parsed_at: string | null;
+};
 
 const MOVE_LABEL: Record<string, string> = {
   hr_screen: "Start HR screening",
@@ -49,16 +73,32 @@ function friendly(m: string) {
   return "Could not move the application. Please try again.";
 }
 
+async function errorText(error: unknown): Promise<string> {
+  try {
+    const res = (error as { context?: Response }).context;
+    if (res && typeof res.json === "function") {
+      const body = await res.json();
+      if (body?.error) return String(body.error);
+    }
+  } catch {
+    /* fall through */
+  }
+  return "The analysis service is unavailable. Please try again.";
+}
+
 function Detail() {
   const id = useSearchParams().get("id");
   const [app, setApp] = useState<App | null>(null);
   const [hist, setHist] = useState<Hist[]>([]);
   const [moves, setMoves] = useState<Move[]>([]);
+  const [ai, setAi] = useState<Ai | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
   const [pending, setPending] = useState<Move | null>(null);
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
+  const [aiMsg, setAiMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [cvUrl, setCvUrl] = useState("");
 
   const load = useCallback(async () => {
@@ -66,9 +106,10 @@ function Detail() {
       setState("missing");
       return;
     }
-    const [a, h] = await Promise.all([
+    const [a, h, p] = await Promise.all([
       supabase.rpc("hr_get_application", { p_id: id }),
       supabase.rpc("hr_application_history", { p_id: id }),
+      supabase.rpc("hr_get_ai_profile", { p_id: id }),
     ]);
     const row = (a.data as App[] | null)?.[0];
     if (a.error || !row) {
@@ -79,6 +120,7 @@ function Detail() {
     setApp(row);
     setHist((h.data as Hist[]) ?? []);
     setMoves((m.data as Move[]) ?? []);
+    setAi((p.data as Ai[] | null)?.[0] ?? null);
     setState("ok");
   }, [id]);
 
@@ -130,6 +172,18 @@ function Detail() {
     setCvUrl(data.signedUrl);
   }
 
+  async function runAi() {
+    if (!app) return;
+    setAiMsg("");
+    setAiBusy(true);
+    const { error } = await supabase.functions.invoke("parse-cv", {
+      body: { application_id: app.application_id },
+    });
+    if (error) setAiMsg(await errorText(error));
+    setAiBusy(false);
+    await load();
+  }
+
   if (state === "loading") return <p className="p-8">Loading…</p>;
   if (state === "missing" || !app)
     return (
@@ -138,6 +192,8 @@ function Detail() {
         <Link href="/applications/">Back</Link>
       </main>
     );
+
+  const prof = ai?.status === "parsed" ? ai.profile : null;
 
   return (
     <main className="p-8">
@@ -190,6 +246,122 @@ function Detail() {
         <p>
           <button onClick={prepareCv}>Get CV link</button>
         </p>
+      )}
+
+      <h2>AI analysis</h2>
+      {app.ai_consent !== true && (
+        <p>
+          The candidate declined AI processing, so this application is reviewed
+          manually. No AI analysis is run.
+        </p>
+      )}
+      {app.ai_consent === true && app.cv_status !== "valid" && (
+        <p>
+          AI analysis is not available until the CV passes the safety check.
+        </p>
+      )}
+      {app.ai_consent === true && app.cv_status === "valid" && (
+        <>
+          <p>
+            Personal details are removed from the CV text before it is sent to
+            the AI. The AI only summarises the CV. It never rejects, ranks or
+            decides.
+          </p>
+          <button disabled={aiBusy} onClick={runAi}>
+            {aiBusy ? "Analysing…" : ai ? "Run again" : "Run AI analysis"}
+          </button>
+        </>
+      )}
+      {aiMsg && <p role="alert">{aiMsg}</p>}
+      {app.ai_consent === true && ai?.status === "failed" && (
+        <p role="alert">
+          Analysis failed: {ai.failure_reason}. You can run it again, or review
+          the CV manually.
+        </p>
+      )}
+      {app.ai_consent === true && prof && ai && (
+        <div className="mt-4">
+          <p>
+            <em>
+              AI-generated profile. Decision support only; check it against the
+              CV.
+            </em>
+          </p>
+          {prof.summary && <p>{prof.summary}</p>}
+          {prof.total_experience_years !== null && (
+            <p>Total experience: about {prof.total_experience_years} years</p>
+          )}
+          <h3>Skills</h3>
+          <div className="flex flex-wrap gap-2">
+            {prof.skills.map((s) => (
+              <span key={s} className="rounded-full border px-3 py-1 text-sm">
+                {s}
+              </span>
+            ))}
+            {prof.skills.length === 0 && <span>None found</span>}
+          </div>
+          <h3>Experience</h3>
+          {prof.experience.length === 0 ? (
+            <p>None found</p>
+          ) : (
+            <ul>
+              {prof.experience.map((e, i) => (
+                <li key={i}>
+                  {e.title}
+                  {e.employer && ` · ${e.employer}`}
+                  {e.years !== null && ` · ${e.years} yrs`}
+                  {e.highlights.length > 0 && (
+                    <ul>
+                      {e.highlights.map((h, j) => (
+                        <li key={j}>{h}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3>Education</h3>
+          {prof.education.length === 0 ? (
+            <p>None found</p>
+          ) : (
+            <ul>
+              {prof.education.map((e, i) => (
+                <li key={i}>
+                  {e.level}
+                  {e.field && ` – ${e.field}`}
+                </li>
+              ))}
+            </ul>
+          )}
+          {prof.certifications.length > 0 && (
+            <>
+              <h3>Certifications</h3>
+              <p>{prof.certifications.join(", ")}</p>
+            </>
+          )}
+          {prof.languages.length > 0 && (
+            <>
+              <h3>Languages</h3>
+              <p>{prof.languages.join(", ")}</p>
+            </>
+          )}
+          <details className="mt-4">
+            <summary>What the AI saw (anonymised text)</summary>
+            <p>
+              <small>
+                Removed items:{" "}
+                {Object.entries(ai.redactions ?? {})
+                  .map(([k, v]) => `${k} ×${v}`)
+                  .join(", ") || "none"}
+                {" · "}Analysed by {ai.provider}/{ai.model}
+                {ai.parsed_at &&
+                  ` on ${new Date(ai.parsed_at).toLocaleString()}`}
+              </small>
+            </p>
+            <pre className="whitespace-pre-wrap">{ai.blinded_text}</pre>
+          </details>
+        </div>
       )}
 
       <h2>Move this application</h2>

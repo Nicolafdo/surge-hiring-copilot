@@ -36,3 +36,10 @@ export const CV_CHECK: Record<string, string> = {
   valid: "Passed",
   held: "Held for review",
 };
+
+export const AI_STATUS: Record<string, string> = {
+  parsed: "Analysed",
+  failed: "Analysis failed",
+  not_run: "Not run",
+  declined: "Declined – manual review",
+};

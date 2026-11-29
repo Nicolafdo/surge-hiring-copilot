@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
-import { CV_CHECK, STAGE } from "@/lib/labels";
+import { AI_STATUS, CV_CHECK, STAGE } from "@/lib/labels";
 
 type Row = {
   application_id: string;
@@ -15,6 +15,7 @@ type Row = {
   ai_consent: boolean | null;
   cv_status: string;
   cv_hold_reason: string | null;
+  ai_status: string;
 };
 
 function List() {
@@ -87,6 +88,7 @@ function List() {
                   <th>Stage</th>
                   <th>AI consent</th>
                   <th>CV safety check</th>
+                  <th>AI analysis</th>
                 </tr>
               </thead>
               <tbody>
@@ -108,6 +110,7 @@ function List() {
                           : "No – manual review"}
                     </td>
                     <td>{CV_CHECK[r.cv_status] ?? r.cv_status}</td>
+                    <td>{AI_STATUS[r.ai_status] ?? r.ai_status}</td>
                   </tr>
                 ))}
               </tbody>
