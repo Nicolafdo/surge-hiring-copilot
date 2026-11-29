@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import JSZip from "npm:jszip@3";
-import { extractText, getDocumentProxy } from "npm:unpdf";
+import { extractText, getDocumentProxy, getResolvedPDFJS } from "npm:unpdf";
 import { z } from "npm:zod@3";
 
 const ALLOWED_ORIGINS = [
@@ -80,6 +80,108 @@ function scanText(text: string, flags: Flag[]) {
 }
 
 // ---------- PDF ----------
+// ---------- PDF ----------
+function toRgb(a: unknown[]): number[] {
+  if (typeof a[0] === "string") {
+    const m = /^#?([0-9a-f]{6})$/i.exec(a[0]);
+    if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  }
+  if (a.length >= 3 && a.slice(0, 3).every((x) => typeof x === "number")) {
+    const v = a.slice(0, 3) as number[];
+    return Math.max(...v) <= 1 ? v.map((x) => x * 255) : v; // accept 0-1 or 0-255 values
+  }
+  return [0, 0, 0];
+}
+
+// deno-lint-ignore no-explicit-any
+async function inspectPdfLayout(pdf: any, flags: Flag[]) {
+  const OPS = (await getResolvedPDFJS()).OPS;
+  if (
+    OPS?.setFillRGBColor === undefined ||
+    OPS?.showText === undefined ||
+    OPS?.save === undefined
+  )
+    throw new Error("PDF operator names unavailable");
+
+  const found = { tiny: "", off: "", white: "", invisible: "" };
+  const push = (k: keyof typeof found, s: string) => {
+    if (found[k].length < 400) found[k] += s + " ";
+  };
+  const pages = Math.min(pdf.numPages, 15);
+
+  for (let p = 1; p <= pages; p++) {
+    const page = await pdf.getPage(p);
+    const [x0, y0, x1, y1] = page.view as number[];
+
+    // size and position of every piece of text
+    const tc = await page.getTextContent();
+    for (const it of tc.items as Array<{
+      str?: string;
+      transform?: number[];
+    }>) {
+      const t = it.transform;
+      const s = (it.str ?? "").trim();
+      if (!t || s.replace(/\s/g, "").length < 3) continue;
+      if (Math.hypot(t[2], t[3]) < 4) push("tiny", s);
+      if (t[4] < x0 - 10 || t[4] > x1 + 10 || t[5] < y0 - 10 || t[5] > y1 + 10)
+        push("off", s);
+    }
+
+    // colour and render mode of every piece of text
+    const list = await page.getOperatorList();
+    let fill = [0, 0, 0];
+    let mode = 0;
+    const stack: Array<{ fill: number[]; mode: number }> = [];
+    for (let i = 0; i < list.fnArray.length; i++) {
+      const fn = list.fnArray[i];
+      const args = (list.argsArray[i] ?? []) as unknown[];
+      if (fn === OPS.save) stack.push({ fill: [...fill], mode });
+      else if (fn === OPS.restore) {
+        const prev = stack.pop();
+        if (prev) {
+          fill = prev.fill;
+          mode = prev.mode;
+        }
+      } else if (fn === OPS.setFillRGBColor) fill = toRgb(args);
+      else if (fn === OPS.setTextRenderingMode) mode = Number(args[0]);
+      else if (
+        fn === OPS.showText ||
+        fn === OPS.showSpacedText ||
+        fn === OPS.nextLineShowText ||
+        fn === OPS.nextLineSetSpacingShowText
+      ) {
+        const glyphs = (args.find((a) => Array.isArray(a)) ?? []) as unknown[];
+        const s = glyphs
+          .map((g) =>
+            g && typeof g === "object" && "unicode" in g
+              ? String((g as { unicode: string }).unicode)
+              : "",
+          )
+          .join("")
+          .trim();
+        if (s.replace(/\s/g, "").length < 3) continue;
+        if (mode === 3) push("invisible", s);
+        else if (fill.every((v) => v >= 250)) push("white", s);
+      }
+    }
+  }
+
+  const big = (s: string) => s.replace(/\s/g, "").length >= 8;
+  const ex = (s: string) => s.trim().slice(0, 80);
+  if (big(found.white))
+    add(
+      flags,
+      "hidden_text",
+      `White text: "${ex(found.white)}" (could be a coloured banner)`,
+    );
+  if (big(found.tiny))
+    add(flags, "hidden_text", `Tiny text: "${ex(found.tiny)}"`);
+  if (big(found.off))
+    add(flags, "hidden_text", `Text outside the page: "${ex(found.off)}"`);
+  if (big(found.invisible))
+    add(flags, "hidden_text", `Invisible text layer: "${ex(found.invisible)}"`);
+}
+
 async function inspectPdf(bytes: Uint8Array, flags: Flag[]): Promise<string> {
   if (
     !(
@@ -103,6 +205,15 @@ async function inspectPdf(bytes: Uint8Array, flags: Flag[]): Promise<string> {
     const pdf = await getDocumentProxy(bytes.slice());
     const { totalPages, text } = await extractText(pdf, { mergePages: true });
     if (totalPages > 15) add(flags, "too_long", `PDF has ${totalPages} pages`);
+    try {
+      await inspectPdfLayout(pdf, flags);
+    } catch (e) {
+      add(
+        flags,
+        "layout_check_failed",
+        `PDF layout check could not run: ${e instanceof Error ? e.message : "error"}`,
+      );
+    }
     return String(text ?? "");
   } catch {
     add(flags, "unreadable", "PDF could not be opened");
