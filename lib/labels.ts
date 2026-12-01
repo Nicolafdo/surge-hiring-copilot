@@ -49,3 +49,13 @@ export const VERDICT: Record<string, string> = {
   partial: "Partially met",
   missing: "Missing",
 };
+
+export const OUTCOME: Record<string, string> = {
+  suitable: "Suitable",
+  not_suitable: "Not suitable",
+  unsure: "Unsure",
+};
+export const BASIS: Record<string, string> = {
+  manual: "Manual review",
+  ai_assisted: "AI-assisted (score available as support)",
+};

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
-import { CV_CHECK, STAGE, VERDICT } from "@/lib/labels";
+import { BASIS, CV_CHECK, OUTCOME, STAGE, VERDICT } from "@/lib/labels";
 
 type App = {
   application_id: string;
@@ -80,6 +80,14 @@ type Match = {
   matched_at: string | null;
 };
 
+type Outcome = {
+  recorded_at: string;
+  outcome: string;
+  basis: string;
+  notes: string;
+  recorded_by_name: string | null;
+};
+
 const MOVE_LABEL: Record<string, string> = {
   hr_screen: "Start HR screening",
   hr_shortlisted: "Add to shortlist",
@@ -92,6 +100,8 @@ function friendly(m: string) {
     return "This application has already changed stage. Reload the page and try again.";
   if (s.includes("reason is required"))
     return "A reason is required for this move.";
+  if (s.includes("suitable screening outcome"))
+    return 'Record a "Suitable" screening outcome (with notes) before adding this candidate to the shortlist.';
   return "Could not move the application. Please try again.";
 }
 
@@ -125,17 +135,23 @@ function Detail() {
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [cvUrl, setCvUrl] = useState("");
+  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  const [outKind, setOutKind] = useState("");
+  const [outNotes, setOutNotes] = useState("");
+  const [outMsg, setOutMsg] = useState("");
+  const [outBusy, setOutBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) {
       setState("missing");
       return;
     }
-    const [a, h, p, mt] = await Promise.all([
+    const [a, h, p, mt, oc] = await Promise.all([
       supabase.rpc("hr_get_application", { p_id: id }),
       supabase.rpc("hr_application_history", { p_id: id }),
       supabase.rpc("hr_get_ai_profile", { p_id: id }),
       supabase.rpc("hr_get_match", { p_id: id }),
+      supabase.rpc("hr_application_outcomes", { p_id: id }),
     ]);
     const row = (a.data as App[] | null)?.[0];
     if (a.error || !row) {
@@ -148,6 +164,7 @@ function Detail() {
     setMoves((m.data as Move[]) ?? []);
     setAi((p.data as Ai[] | null)?.[0] ?? null);
     setMatch((mt.data as Match[] | null)?.[0] ?? null);
+    setOutcomes((oc.data as Outcome[]) ?? []);
     setState("ok");
   }, [id]);
 
@@ -220,6 +237,34 @@ function Detail() {
     });
     if (error) setMatchMsg(await errorText(error));
     setMatchBusy(false);
+    await load();
+  }
+
+  async function recordOutcome() {
+    if (!app) return;
+    if (!outKind) {
+      setOutMsg("Choose an outcome.");
+      return;
+    }
+    if (outNotes.trim().length < 10) {
+      setOutMsg("Write notes of at least 10 characters.");
+      return;
+    }
+    setOutMsg("");
+    setOutBusy(true);
+    const { error } = await supabase.rpc("record_screening_outcome", {
+      p_application_id: app.application_id,
+      p_outcome: outKind,
+      p_notes: outNotes.trim(),
+    });
+    setOutBusy(false);
+    if (error) {
+      console.error(error);
+      setOutMsg("Could not record the outcome. Please try again.");
+      return;
+    }
+    setOutKind("");
+    setOutNotes("");
     await load();
   }
 
@@ -491,6 +536,78 @@ function Detail() {
             </small>
           </p>
         </div>
+      )}
+
+      <h2>Screening outcome</h2>
+      {app.ai_consent !== true && (
+        <p>
+          <small>
+            Manual review: the candidate declined AI processing, so no AI score
+            exists.
+          </small>
+        </p>
+      )}
+      {["applied", "hr_screen", "hr_shortlisted"].includes(app.status) ? (
+        <div className="my-2">
+          <p>
+            <label>
+              Outcome{" "}
+              <select
+                value={outKind}
+                onChange={(e) => setOutKind(e.target.value)}
+              >
+                <option value="">Select…</option>
+                {Object.entries(OUTCOME).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </p>
+          <p>
+            <label>
+              Notes (what you saw in the CV)
+              <br />
+              <textarea
+                value={outNotes}
+                onChange={(e) => setOutNotes(e.target.value)}
+                rows={3}
+                maxLength={2000}
+              />
+            </label>
+          </p>
+          <button disabled={outBusy} onClick={recordOutcome}>
+            {outBusy ? "Saving…" : "Record outcome"}
+          </button>
+          {outMsg && <p role="alert">{outMsg}</p>}
+        </div>
+      ) : (
+        <p>Screening outcomes can no longer be recorded at this stage.</p>
+      )}
+      {outcomes.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Outcome</th>
+              <th>Basis</th>
+              <th>By</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {outcomes.map((o, i) => (
+              <tr key={i}>
+                <td>{new Date(o.recorded_at).toLocaleString()}</td>
+                <td>{OUTCOME[o.outcome] ?? o.outcome}</td>
+                <td>{BASIS[o.basis] ?? o.basis}</td>
+                <td>{o.recorded_by_name ?? "HR"}</td>
+                <td>{o.notes}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
 
       <h2>Move this application</h2>
