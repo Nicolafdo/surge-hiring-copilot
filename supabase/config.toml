@@ -460,3 +460,14 @@ entrypoint = "./functions/parse-cv/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/parse-cv/*.html" ]
+
+[functions.match-cv]
+enabled = true
+verify_jwt = false
+import_map = "./functions/match-cv/deno.json"
+# Uncomment to specify a custom file path to the entrypoint.
+# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
+entrypoint = "./functions/match-cv/index.ts"
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# For example, if you want to serve static HTML pages in your function:
+# static_files = [ "./functions/match-cv/*.html" ]

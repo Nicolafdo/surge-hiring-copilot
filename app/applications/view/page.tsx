@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
-import { CV_CHECK, STAGE } from "@/lib/labels";
+import { CV_CHECK, STAGE, VERDICT } from "@/lib/labels";
 
 type App = {
   application_id: string;
@@ -58,6 +58,28 @@ type Ai = {
   parsed_at: string | null;
 };
 
+type MatchRow = {
+  id: number;
+  kind: "must" | "nice";
+  requirement: string;
+  verdict: "met" | "partial" | "missing";
+  evidence: string | null;
+  flag: string | null;
+};
+type Match = {
+  status: string;
+  score: number | null;
+  must_met: number | null;
+  must_total: number | null;
+  nice_met: number | null;
+  nice_total: number | null;
+  results: MatchRow[] | null;
+  failure_reason: string | null;
+  provider: string | null;
+  model: string | null;
+  matched_at: string | null;
+};
+
 const MOVE_LABEL: Record<string, string> = {
   hr_screen: "Start HR screening",
   hr_shortlisted: "Add to shortlist",
@@ -92,6 +114,9 @@ function Detail() {
   const [hist, setHist] = useState<Hist[]>([]);
   const [moves, setMoves] = useState<Move[]>([]);
   const [ai, setAi] = useState<Ai | null>(null);
+  const [match, setMatch] = useState<Match | null>(null);
+  const [matchBusy, setMatchBusy] = useState(false);
+  const [matchMsg, setMatchMsg] = useState("");
   const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
   const [pending, setPending] = useState<Move | null>(null);
   const [reason, setReason] = useState("");
@@ -106,10 +131,11 @@ function Detail() {
       setState("missing");
       return;
     }
-    const [a, h, p] = await Promise.all([
+    const [a, h, p, mt] = await Promise.all([
       supabase.rpc("hr_get_application", { p_id: id }),
       supabase.rpc("hr_application_history", { p_id: id }),
       supabase.rpc("hr_get_ai_profile", { p_id: id }),
+      supabase.rpc("hr_get_match", { p_id: id }),
     ]);
     const row = (a.data as App[] | null)?.[0];
     if (a.error || !row) {
@@ -121,6 +147,7 @@ function Detail() {
     setHist((h.data as Hist[]) ?? []);
     setMoves((m.data as Move[]) ?? []);
     setAi((p.data as Ai[] | null)?.[0] ?? null);
+    setMatch((mt.data as Match[] | null)?.[0] ?? null);
     setState("ok");
   }, [id]);
 
@@ -181,6 +208,18 @@ function Detail() {
     });
     if (error) setAiMsg(await errorText(error));
     setAiBusy(false);
+    await load();
+  }
+
+  async function runMatch() {
+    if (!app) return;
+    setMatchMsg("");
+    setMatchBusy(true);
+    const { error } = await supabase.functions.invoke("match-cv", {
+      body: { application_id: app.application_id },
+    });
+    if (error) setMatchMsg(await errorText(error));
+    setMatchBusy(false);
     await load();
   }
 
@@ -361,6 +400,96 @@ function Detail() {
             </p>
             <pre className="whitespace-pre-wrap">{ai.blinded_text}</pre>
           </details>
+        </div>
+      )}
+
+      <h2>Requirement match</h2>
+      {app.ai_consent !== true && (
+        <p>Not available: the candidate declined AI processing.</p>
+      )}
+      {app.ai_consent === true && ai?.status !== "parsed" && (
+        <p>
+          Run the AI analysis first, then match the CV to the vacancy
+          requirements.
+        </p>
+      )}
+      {app.ai_consent === true && ai?.status === "parsed" && (
+        <>
+          <p>
+            Compares the anonymised CV with this vacancy&apos;s requirements. It
+            is decision support only. It cannot shortlist, reject or select
+            anyone.
+          </p>
+          <button disabled={matchBusy} onClick={runMatch}>
+            {matchBusy
+              ? "Matching…"
+              : match?.status === "matched"
+                ? "Run again"
+                : "Match to requirements"}
+          </button>
+        </>
+      )}
+      {matchMsg && <p role="alert">{matchMsg}</p>}
+      {match?.status === "failed" && (
+        <p role="alert">
+          Matching failed: {match.failure_reason}. You can run it again.
+        </p>
+      )}
+      {match?.status === "matched" && match.results && (
+        <div className="mt-4">
+          <p>
+            <strong>Match score: {Number(match.score).toFixed(2)} / 100</strong>{" "}
+            (must-have {match.must_met}/{match.must_total} fully met ·
+            nice-to-have {match.nice_met}/{match.nice_total} fully met)
+          </p>
+          <details>
+            <summary>How the score is calculated</summary>
+            <p>
+              <small>
+                Each requirement is met (1 point), partially met (0.5) or
+                missing (0). Score = 70% × average of the must-have requirements
+                + 30% × average of the nice-to-have requirements, out of 100.
+                With no nice-to-haves, the score is the must-have average alone.
+                Every quote is checked against the CV text. The AI does not set
+                the score.
+              </small>
+            </p>
+          </details>
+          <table>
+            <thead>
+              <tr>
+                <th>Requirement</th>
+                <th>Type</th>
+                <th>Result</th>
+                <th>Evidence from the CV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {match.results.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.requirement}</td>
+                  <td>{m.kind === "must" ? "Must-have" : "Nice-to-have"}</td>
+                  <td>{VERDICT[m.verdict]}</td>
+                  <td>
+                    {m.evidence ? <em>&ldquo;{m.evidence}&rdquo;</em> : "—"}
+                    {m.flag && (
+                      <div role="alert">
+                        <small>{m.flag}</small>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            <small>
+              Matched by {match.provider}/{match.model}
+              {match.matched_at &&
+                ` on ${new Date(match.matched_at).toLocaleString()}`}
+              . If you re-run the AI analysis, run the match again too.
+            </small>
+          </p>
         </div>
       )}
 

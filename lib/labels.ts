@@ -43,3 +43,9 @@ export const AI_STATUS: Record<string, string> = {
   not_run: "Not run",
   declined: "Declined – manual review",
 };
+
+export const VERDICT: Record<string, string> = {
+  met: "Met",
+  partial: "Partially met",
+  missing: "Missing",
+};
