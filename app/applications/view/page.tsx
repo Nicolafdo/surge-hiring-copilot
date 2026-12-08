@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
 import { BASIS, CV_CHECK, OUTCOME, STAGE, VERDICT } from "@/lib/labels";
+import InterviewScheduler from "@/lib/components/InterviewScheduler";
 
 type App = {
   application_id: string;
@@ -608,6 +609,13 @@ function Detail() {
             ))}
           </tbody>
         </table>
+      )}
+
+      {app.status === "interview_invited" && (
+        <InterviewScheduler
+          applicationId={app.application_id}
+          vacancyTitle={app.vacancy_title}
+        />
       )}
 
       <h2>Move this application</h2>

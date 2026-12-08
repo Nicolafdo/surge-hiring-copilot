@@ -59,3 +59,16 @@ export const BASIS: Record<string, string> = {
   manual: "Manual review",
   ai_assisted: "AI-assisted (score available as support)",
 };
+
+export const CANDIDATE_STAGE: Record<string, string> = {
+  applied: "Application received",
+  hr_screen: "Under review",
+  hr_shortlisted: "Under review",
+  interview_invited: "Invited to interview",
+  interview: "Interview stage",
+  final_review: "Final review",
+  offer: "Offer stage",
+  hired: "Hired",
+  not_selected: "Not selected for this role",
+  withdrawn: "Withdrawn",
+};
