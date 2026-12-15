@@ -1,11 +1,17 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
 import { OUTCOME, STAGE } from "@/lib/labels";
 
-type Vac = { id: string; title: string; status: string };
+type Vac = {
+  id: string;
+  title: string;
+  status: string;
+  hiring_manager_id: string | null;
+};
+type Hm = { id: string; full_name: string };
 type R = {
   application_id: string;
   full_name: string;
@@ -36,11 +42,15 @@ function Screening() {
   const [rows, setRows] = useState<R[] | null>(null);
   const [target, setTarget] = useState(5);
   const [err, setErr] = useState("");
+  const [hms, setHms] = useState<Hm[]>([]);
+  const [hmSel, setHmSel] = useState("");
+  const [hmMsg, setHmMsg] = useState("");
+  const [hmBusy, setHmBusy] = useState(false);
 
   useEffect(() => {
     supabase
       .from("vacancies")
-      .select("id, title, status")
+      .select("id, title, status, hiring_manager_id")
       .order("created_at", { ascending: false })
       .then(({ data, error }) => {
         if (error) {
@@ -52,6 +62,9 @@ function Screening() {
         setVacs(list);
         if (list.length) setVac(list[0].id);
       });
+    supabase
+      .rpc("hr_list_hiring_managers")
+      .then(({ data }) => setHms((data as Hm[]) ?? []));
   }, []);
 
   useEffect(() => {
@@ -69,6 +82,33 @@ function Screening() {
         setRows(data as R[]);
       });
   }, [vac]);
+
+  const current = vacs?.find((v) => v.id === vac);
+  useEffect(() => {
+    setHmSel(current?.hiring_manager_id ?? "");
+    setHmMsg("");
+  }, [vac, current?.hiring_manager_id]);
+
+  async function assignHm() {
+    setHmMsg("");
+    setHmBusy(true);
+    const { error } = await supabase.rpc("hr_set_hiring_manager", {
+      p_vacancy_id: vac,
+      p_manager_id: hmSel || null,
+    });
+    setHmBusy(false);
+    if (error) {
+      console.error(error);
+      setHmMsg("Could not save the hiring manager.");
+      return;
+    }
+    setVacs((list) =>
+      (list ?? []).map((v) =>
+        v.id === vac ? { ...v, hiring_manager_id: hmSel || null } : v,
+      ),
+    );
+    setHmMsg("Saved.");
+  }
 
   const ranked = useMemo(
     () => (rows ?? []).filter((r) => r.rank_no !== null),
@@ -131,6 +171,41 @@ function Screening() {
               />
             </label>
           </p>
+
+          <section className="my-4 border p-4">
+            <p>
+              <label>
+                Hiring manager for this vacancy{" "}
+                <select
+                  value={hmSel}
+                  onChange={(e) => setHmSel(e.target.value)}
+                >
+                  <option value="">Not assigned</option>
+                  {hms.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.full_name}
+                    </option>
+                  ))}
+                </select>
+              </label>{" "}
+              <button
+                disabled={
+                  hmBusy || hmSel === (current?.hiring_manager_id ?? "")
+                }
+                onClick={assignHm}
+              >
+                {hmBusy ? "Saving…" : "Save"}
+              </button>
+            </p>
+            {!current?.hiring_manager_id && (
+              <p role="status">
+                No hiring manager is assigned, so nobody can review this
+                shortlist or invite candidates yet.
+              </p>
+            )}
+            {hmMsg && <p>{hmMsg}</p>}
+          </section>
+
           {!rows && !err && <p>Loading candidates…</p>}
           {rows && (
             <>
@@ -167,9 +242,9 @@ function Screening() {
                           (prev.rank_no as number) <= target &&
                           (r.rank_no as number) > target;
                         return (
-                          <>
+                          <React.Fragment key={r.application_id}>
                             {cut && (
-                              <tr key={`cut-${r.application_id}`}>
+                              <tr>
                                 <td colSpan={7}>
                                   <em>
                                     — target of {target} reached; candidates
@@ -178,7 +253,7 @@ function Screening() {
                                 </td>
                               </tr>
                             )}
-                            <tr key={r.application_id}>
+                            <tr>
                               <td>
                                 {r.rank_no}
                                 {r.is_tied ? "=" : ""}{" "}
@@ -205,7 +280,7 @@ function Screening() {
                                   : "—"}
                               </td>
                             </tr>
-                          </>
+                          </React.Fragment>
                         );
                       })}
                     </tbody>

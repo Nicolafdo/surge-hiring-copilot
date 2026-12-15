@@ -72,3 +72,8 @@ export const CANDIDATE_STAGE: Record<string, string> = {
   not_selected: "Not selected for this role",
   withdrawn: "Withdrawn",
 };
+
+export const HM_DECISION: Record<string, string> = {
+  invited: "Invited to interview",
+  not_invited: "Not invited",
+};

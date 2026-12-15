@@ -38,4 +38,5 @@ export const HREF: Record<string, string> = {
   Shortlist: "/screening/",
   "My interviews": "/interviews/",
   "My applications": "/my-applications/",
+  Shortlists: "/shortlists/",
 };

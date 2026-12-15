@@ -16,6 +16,14 @@ type Iv = {
   cancel_reason: string | null;
   panel: string[];
 };
+type Slot = { start: string; end: string };
+type Checked = { id: string; name: string; source: "google" | "unchecked" };
+type Suggestion = {
+  slots: Slot[];
+  checked: Checked[];
+  all_checked: boolean;
+  google_unreachable: boolean;
+};
 
 const KNOWN = [
   "already has an interview at that time",
@@ -31,6 +39,29 @@ const minutes = (a: string, b: string) =>
   Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000);
 const todayLK = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" });
+const slotLabel = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    timeZone: "Asia/Colombo",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+async function errorText(error: unknown): Promise<string> {
+  try {
+    const res = (error as { context?: Response }).context;
+    if (res && typeof res.json === "function") {
+      const body = await res.json();
+      if (body?.error) return String(body.error);
+    }
+  } catch {
+    /* fall through */
+  }
+  return "The scheduling service is unavailable. You can use the manual option below.";
+}
 
 function Where({ text }: { text: string }) {
   return isHttps(text) ? (
@@ -61,6 +92,8 @@ export default function InterviewScheduler({
   const [busy, setBusy] = useState(false);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [sug, setSug] = useState<Suggestion | null>(null);
+  const [finding, setFinding] = useState(false);
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([
@@ -76,15 +109,16 @@ export default function InterviewScheduler({
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    setSug(null);
+  }, [sel, mins]); // suggestions are stale once the panel or length changes
 
   const active = ivs?.find((i) => i.status === "scheduled") ?? null;
   const past = (ivs ?? []).filter((i) => i.status !== "scheduled");
-
   const toggle = (id: string) =>
     setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
-  async function schedule(e: React.FormEvent) {
-    e.preventDefault();
+  function problems(needManualTick: boolean): string[] {
     const errs: string[] = [];
     if (sel.length < 1 || sel.length > 5)
       errs.push("Choose between 1 and 5 interviewers.");
@@ -96,13 +130,90 @@ export default function InterviewScheduler({
       errs.push("Enter a venue or meeting link (3 to 300 characters).");
     else if (/^[a-z][a-z0-9+.-]*:/i.test(loc) && !isHttps(loc))
       errs.push("Links must start with https://.");
-    if (!checked)
+    if (needManualTick && !checked)
       errs.push("Confirm that you have checked everyone's availability.");
+    return errs;
+  }
+
+  async function findTimes() {
+    if (sel.length < 1 || sel.length > 5) {
+      setMsg("Choose between 1 and 5 interviewers first.");
+      return;
+    }
+    setMsg("");
+    setFinding(true);
+    const { data, error } = await supabase.functions.invoke(
+      "interview-scheduling",
+      {
+        body: {
+          action: "suggest",
+          application_id: applicationId,
+          interviewer_ids: sel,
+          minutes: mins,
+          days: 14,
+        },
+      },
+    );
+    setFinding(false);
+    if (error) {
+      setMsg(await errorText(error));
+      return;
+    }
+    setSug(data as Suggestion);
+  }
+
+  function pick(s: Slot) {
+    const d = new Date(s.start);
+    setDate(d.toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" }));
+    setTime(
+      d.toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Colombo",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
+    );
+  }
+
+  async function bookGoogle() {
+    const errs = problems(false);
     if (errs.length) {
       setMsg(errs.join(" "));
       return;
     }
+    setMsg("");
+    setBusy(true);
+    const { error } = await supabase.functions.invoke("interview-scheduling", {
+      body: {
+        action: "book",
+        application_id: applicationId,
+        interviewer_ids: sel,
+        minutes: mins,
+        starts_at: lkToIso(date, time),
+        location: where.trim(),
+      },
+    });
+    setBusy(false);
+    if (error) {
+      setMsg(await errorText(error));
+      return;
+    }
+    setSel([]);
+    setDate("");
+    setTime("");
+    setWhere("");
+    setChecked(false);
+    setSug(null);
+    await load();
+  }
 
+  async function scheduleManual(e: React.FormEvent) {
+    e.preventDefault();
+    const errs = problems(true);
+    if (errs.length) {
+      setMsg(errs.join(" "));
+      return;
+    }
     setMsg("");
     setBusy(true);
     const { error } = await supabase.rpc("schedule_interview", {
@@ -110,7 +221,7 @@ export default function InterviewScheduler({
       p_interviewer_ids: sel,
       p_starts: lkToIso(date, time),
       p_minutes: mins,
-      p_location: loc,
+      p_location: where.trim(),
     });
     setBusy(false);
     if (error) {
@@ -127,6 +238,7 @@ export default function InterviewScheduler({
     setTime("");
     setWhere("");
     setChecked(false);
+    setSug(null);
     await load();
   }
 
@@ -231,13 +343,14 @@ export default function InterviewScheduler({
           )}
         </div>
       ) : (
-        <form onSubmit={schedule} noValidate>
+        <form onSubmit={scheduleManual} noValidate>
           <p>
             <small>
-              Choose the interviewers, a time and a location. The system blocks
-              double bookings of interviewers and candidates. The automatic
-              Google Calendar availability check is added in the next step. For
-              now, confirm availability yourself.
+              1) Choose the interviewers and the length. 2) Find times that are
+              free for everyone in Google Calendar. 3) Pick a time, add a
+              location, and book. The system also blocks double bookings of
+              interviewers and the candidate. If an interviewer&apos;s calendar
+              cannot be checked, use the manual option at the bottom.
             </small>
           </p>
           <fieldset>
@@ -253,9 +366,83 @@ export default function InterviewScheduler({
                   />{" "}
                   {p.full_name}
                 </label>
+                {!p.has_calendar && <small> (no calendar connected)</small>}
               </p>
             ))}
           </fieldset>
+          <p>
+            <label>
+              Duration{" "}
+              <select
+                value={mins}
+                onChange={(e) => setMins(Number(e.target.value))}
+              >
+                {[30, 45, 60, 90].map((m) => (
+                  <option key={m} value={m}>
+                    {m} minutes
+                  </option>
+                ))}
+              </select>
+            </label>{" "}
+            <button
+              type="button"
+              disabled={finding || sel.length === 0}
+              onClick={findTimes}
+            >
+              {finding ? "Checking calendars…" : "Find available times"}
+            </button>
+          </p>
+
+          {sug && (
+            <div className="my-2 border p-3">
+              <p>
+                {sug.checked.map((c) => (
+                  <span key={c.id}>
+                    {c.name}:{" "}
+                    {c.source === "google"
+                      ? "checked in Google Calendar"
+                      : "not checked"}
+                    {"  "}
+                  </span>
+                ))}
+              </p>
+              {sug.google_unreachable && (
+                <p role="alert">
+                  Google Calendar could not be reached right now.
+                </p>
+              )}
+              {!sug.all_checked && (
+                <p role="alert">
+                  Some interviewers could not be checked in Google Calendar, so
+                  these times are only checked against bookings made in this
+                  system. Booking with the Google check is not possible for
+                  them. Use the manual option.
+                </p>
+              )}
+              {sug.slots.length === 0 ? (
+                <p>No common free times were found in the next two weeks.</p>
+              ) : (
+                <>
+                  <p>
+                    Free times (Mon–Fri, 09:00–17:00 Sri Lanka time). Click one
+                    to use it:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {sug.slots.map((s) => (
+                      <button
+                        type="button"
+                        key={s.start}
+                        onClick={() => pick(s)}
+                      >
+                        {slotLabel(s.start)}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <p>
             <label>
               Date{" "}
@@ -273,19 +460,6 @@ export default function InterviewScheduler({
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
               />
-            </label>{" "}
-            <label>
-              Duration{" "}
-              <select
-                value={mins}
-                onChange={(e) => setMins(Number(e.target.value))}
-              >
-                {[30, 45, 60, 90].map((m) => (
-                  <option key={m} value={m}>
-                    {m} minutes
-                  </option>
-                ))}
-              </select>
             </label>
           </p>
           <p>
@@ -303,6 +477,18 @@ export default function InterviewScheduler({
             </label>
           </p>
           <p>
+            <button type="button" disabled={busy} onClick={bookGoogle}>
+              {busy ? "Booking…" : "Book (checked with Google Calendar)"}
+            </button>
+          </p>
+          <hr />
+          <p>
+            <small>
+              Manual option, only if Google cannot check someone&apos;s
+              calendar:
+            </small>
+          </p>
+          <p>
             <label>
               <input
                 type="checkbox"
@@ -314,7 +500,7 @@ export default function InterviewScheduler({
             </label>
           </p>
           <button disabled={busy}>
-            {busy ? "Scheduling…" : "Schedule interview"}
+            {busy ? "Scheduling…" : "Schedule with manual check"}
           </button>
         </form>
       )}
