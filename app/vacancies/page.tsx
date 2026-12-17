@@ -1,8 +1,27 @@
 "use client";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 type Vac = {
   id: string;
@@ -31,6 +50,14 @@ function statusLabel(v: Vac) {
   return v.closing_date >= todayLK()
     ? "Published – accepting applications"
     : "Published – past closing date";
+}
+
+function statusBadgeVariant(
+  v: Vac,
+): "default" | "secondary" | "outline" | "destructive" {
+  if (v.status === "closed") return "secondary";
+  if (v.status === "draft") return "outline";
+  return v.closing_date >= todayLK() ? "default" : "destructive";
 }
 
 function friendly(msg: string) {
@@ -100,110 +127,225 @@ function List() {
   }
 
   return (
-    <main className="p-8">
-      <h1>Vacancies</h1>
-      {err && <p role="alert">{err}</p>}
-      {!err && (!vacs || !reqs) && <p>Loading…</p>}
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card/50">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Surge Global · Hiring Copilot
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight">Vacancies</h1>
+            <p className="text-sm text-muted-foreground">
+              Convert submitted requisitions and manage publishing status.
+            </p>
+          </div>
 
-      {vacs && reqs && (
-        <>
-          <h2>Requisitions waiting for a vacancy</h2>
-          {reqs.length === 0 ? (
-            <p>None.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Level</th>
-                  <th>Headcount</th>
-                  <th>Needed by</th>
-                  <th>Submitted by</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {reqs.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.role_title}</td>
-                    <td>{r.role_level}</td>
-                    <td>{r.headcount}</td>
-                    <td>{r.needed_by}</td>
-                    <td>{r.submitted_by_name}</td>
-                    <td>
-                      <Link href={`/vacancies/new/?requisition=${r.id}`}>
-                        Create vacancy
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/dashboard/" />}
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Back to dashboard
+          </Button>
+        </div>
+      </header>
 
-          <h2>My vacancies</h2>
-          {vacs.length === 0 ? (
-            <p>No vacancies yet.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Location</th>
-                  <th>Closing date</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {vacs.map((v) => (
-                  <tr key={v.id}>
-                    <td>{v.title}</td>
-                    <td>{v.location}</td>
-                    <td>{v.closing_date}</td>
-                    <td>{statusLabel(v)}</td>
-                    <td>
-                      {v.status === "draft" && (
-                        <>
-                          <Link href={`/vacancies/edit/?id=${v.id}`}>Edit</Link>{" "}
-                          <button
-                            disabled={busyId === v.id}
-                            onClick={() => act(v, "publish")}
-                          >
-                            Publish
-                          </button>{" "}
-                          <button
-                            disabled={busyId === v.id}
-                            onClick={() => act(v, "close")}
-                          >
-                            Close
-                          </button>
-                        </>
-                      )}
-                      {v.status === "published" && (
-                        <>
-                          <button
-                            disabled={busyId === v.id}
-                            onClick={() => act(v, "unpublish")}
-                          >
-                            Unpublish to edit
-                          </button>{" "}
-                          <button
-                            disabled={busyId === v.id}
-                            onClick={() => act(v, "close")}
-                          >
-                            Close
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
-      )}
+      <div className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+        {err && (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {err}
+          </div>
+        )}
+
+        {!err && (!vacs || !reqs) && (
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              Loading…
+            </CardContent>
+          </Card>
+        )}
+
+        {vacs && reqs && (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base font-semibold">
+                  Requisitions waiting for a vacancy
+                </CardTitle>
+                <CardDescription>
+                  Submitted staffing requisitions ready to turn into job
+                  postings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {reqs.length === 0 ? (
+                  <p className="py-4 text-sm text-muted-foreground">None.</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Role</TableHead>
+                          <TableHead>Level</TableHead>
+                          <TableHead>Headcount</TableHead>
+                          <TableHead>Needed by</TableHead>
+                          <TableHead>Submitted by</TableHead>
+                          <TableHead className="text-right">Action</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {reqs.map((r) => (
+                          <TableRow key={r.id}>
+                            <TableCell className="font-medium">
+                              {r.role_title}
+                            </TableCell>
+                            <TableCell className="capitalize">
+                              {r.role_level}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {r.headcount}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {r.needed_by}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {r.submitted_by_name ?? "—"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                nativeButton={false}
+                                render={
+                                  <Link
+                                    href={`/vacancies/new/?requisition=${r.id}`}
+                                  />
+                                }
+                              >
+                                Create vacancy
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base font-semibold">
+                  My vacancies
+                </CardTitle>
+                <CardDescription>
+                  Draft, published, and closed vacancies with status controls.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {vacs.length === 0 ? (
+                  <p className="py-4 text-sm text-muted-foreground">
+                    No vacancies yet.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Title</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Closing date</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {vacs.map((v) => (
+                          <TableRow key={v.id}>
+                            <TableCell className="font-medium">
+                              {v.title}
+                            </TableCell>
+                            <TableCell>{v.location}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {v.closing_date}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={statusBadgeVariant(v)}>
+                                {statusLabel(v)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                {v.status === "draft" && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      nativeButton={false}
+                                      render={
+                                        <Link
+                                          href={`/vacancies/edit/?id=${v.id}`}
+                                        />
+                                      }
+                                    >
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      disabled={busyId === v.id}
+                                      onClick={() => act(v, "publish")}
+                                    >
+                                      Publish
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      disabled={busyId === v.id}
+                                      onClick={() => act(v, "close")}
+                                    >
+                                      Close
+                                    </Button>
+                                  </>
+                                )}
+                                {v.status === "published" && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={busyId === v.id}
+                                      onClick={() => act(v, "unpublish")}
+                                    >
+                                      Unpublish to edit
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      disabled={busyId === v.id}
+                                      onClick={() => act(v, "close")}
+                                    >
+                                      Close
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
     </main>
   );
 }

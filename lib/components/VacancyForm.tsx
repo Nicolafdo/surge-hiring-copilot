@@ -1,8 +1,21 @@
 "use client";
+
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/lib/supabase";
 import SkillsInput from "@/lib/components/SkillInput";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export type VacancyValues = {
   title: string;
@@ -92,6 +105,12 @@ async function errorText(error: unknown): Promise<string> {
   return "The AI service is unavailable. You can type the requirements manually.";
 }
 
+const selectClassName =
+  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const textareaClassName =
+  "flex min-h-40 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 export default function VacancyForm({
   initial,
   submitLabel,
@@ -99,7 +118,7 @@ export default function VacancyForm({
 }: {
   initial: VacancyValues;
   submitLabel: string;
-  onSubmit: (v: VacancyValues) => Promise<string | null>; // error message or null
+  onSubmit: (v: VacancyValues) => Promise<string | null>;
 }) {
   const [v, setV] = useState({
     title: initial.title,
@@ -151,7 +170,7 @@ export default function VacancyForm({
     );
     setAiBusy(false);
     setCool(true);
-    setTimeout(() => setCool(false), 8000); // small pause so the free AI quota isn't wasted
+    setTimeout(() => setCool(false), 8000);
     if (error) {
       setAiMsg(await errorText(error));
       return;
@@ -211,192 +230,314 @@ export default function VacancyForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate>
-      <p>
-        <label>
-          Job title <input value={v.title} onChange={set("title")} />
-        </label>
-      </p>
-      <p>
-        <label>
-          Job description
-          <br />
-          <textarea
-            rows={8}
-            value={v.job_description}
-            onChange={set("job_description")}
-          />
-        </label>
-      </p>
-
-      <section className="my-4 border p-4">
-        <button type="button" onClick={suggest} disabled={!canSuggest}>
-          {aiBusy ? "Analysing…" : "Suggest requirements with AI"}
-        </button>
-        <p>
-          <small>
-            The job description text is sent to an AI service, so don&apos;t
-            include personal data. The AI only suggests. You review and edit
-            everything below before saving.
-            {v.job_description.trim().length < 20 &&
-              " Write at least 20 characters of the description first."}
-          </small>
-        </p>
-        {aiMsg && <p role="alert">{aiMsg}</p>}
-        {suggestion && (
-          <div>
-            <p>
-              <strong>AI suggestion – review before using</strong>
-              {suggestion.mode === "mock" &&
-                " (test mode: keyword matching, not the real AI)"}
-            </p>
-            <p>Must-have:</p>
-            <div className="flex flex-wrap gap-2">
-              {suggestion.must_have.map((s) => (
-                <span key={s} className="rounded-full border px-3 py-1 text-sm">
-                  {s}
-                </span>
-              ))}
-            </div>
-            <p>Nice-to-have:</p>
-            <div className="flex flex-wrap gap-2">
-              {suggestion.nice_to_have.length === 0 && (
-                <span>None suggested</span>
-              )}
-              {suggestion.nice_to_have.map((s) => (
-                <span key={s} className="rounded-full border px-3 py-1 text-sm">
-                  {s}
-                </span>
-              ))}
-            </div>
-            <p className="mt-2">
-              <button type="button" onClick={useReplace}>
-                Replace my lists
-              </button>{" "}
-              <button type="button" onClick={useMerge}>
-                Add to my lists
-              </button>{" "}
-              <button type="button" onClick={() => setSuggestion(null)}>
-                Dismiss
-              </button>
-            </p>
-          </div>
-        )}
-      </section>
-
-      <div>
-        <p>Must-have skills</p>
-        <SkillsInput value={skills} onChange={setSkills} />
-      </div>
-      <div>
-        <p>Nice-to-have skills (optional)</p>
-        <SkillsInput value={nice} onChange={setNice} />
-      </div>
-
-      <p>
-        <label>
-          Level{" "}
-          <select value={v.role_level} onChange={set("role_level")}>
-            <option value="">Select…</option>
-            <option value="junior">Junior</option>
-            <option value="mid">Mid-level</option>
-            <option value="senior">Senior</option>
-            <option value="lead">Lead</option>
-          </select>
-        </label>
-      </p>
-      <p>
-        <label>
-          Employment type{" "}
-          <select value={v.employment_type} onChange={set("employment_type")}>
-            <option value="">Select…</option>
-            <option value="full_time">Full-time</option>
-            <option value="part_time">Part-time</option>
-            <option value="contract">Contract</option>
-            <option value="internship">Internship</option>
-          </select>
-        </label>
-      </p>
-      {needsDuration && (
-        <p>
-          <label>
-            Duration (months){" "}
-            <input
-              type="number"
-              min={1}
-              max={60}
-              value={v.contract_months}
-              onChange={set("contract_months")}
+    <form onSubmit={submit} noValidate className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base font-semibold">
+            Role overview &amp; description
+          </CardTitle>
+          <CardDescription>
+            Write a clear description first so you can optionally generate skill
+            suggestions.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="vacancy-title">Job title</Label>
+            <Input
+              id="vacancy-title"
+              value={v.title}
+              onChange={set("title")}
+              placeholder="e.g., Senior Full-Stack Engineer"
             />
-          </label>
-        </p>
-      )}
-      <p>
-        <label>
-          Work arrangement{" "}
-          <select value={v.work_arrangement} onChange={set("work_arrangement")}>
-            <option value="">Select…</option>
-            <option value="on_site">On-site</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="remote">Remote</option>
-          </select>
-        </label>
-      </p>
-      <p>
-        <label>
-          Department <input value={v.department} onChange={set("department")} />
-        </label>
-      </p>
-      <p>
-        <label>
-          Openings{" "}
-          <input
-            type="number"
-            min={1}
-            max={50}
-            value={v.headcount}
-            onChange={set("headcount")}
-          />
-        </label>
-      </p>
-      <p>
-        <label>
-          Minimum experience (years){" "}
-          <input
-            type="number"
-            min={0}
-            max={40}
-            value={v.min_experience_years}
-            onChange={set("min_experience_years")}
-          />
-        </label>
-      </p>
-      <p>
-        <label>
-          Location (for remote roles, the country or region){" "}
-          <input value={v.location} onChange={set("location")} />
-        </label>
-      </p>
-      <p>
-        <label>
-          Closing date{" "}
-          <input
-            type="date"
-            min={tomorrow}
-            value={v.closing_date}
-            onChange={set("closing_date")}
-          />
-        </label>
-      </p>
+          </div>
 
-      {errors.length > 0 && (
-        <ul role="alert">
-          {errors.map((m) => (
-            <li key={m}>{m}</li>
-          ))}
-        </ul>
-      )}
-      <button disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
+          <div className="space-y-2">
+            <Label htmlFor="vacancy-description">Job description</Label>
+            <textarea
+              id="vacancy-description"
+              rows={8}
+              value={v.job_description}
+              onChange={set("job_description")}
+              className={textareaClassName}
+              placeholder="Describe responsibilities, team context, and requirements (at least 20 characters)..."
+            />
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-border/80 bg-muted/30 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={suggest}
+                disabled={!canSuggest}
+              >
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                {aiBusy ? "Analysing…" : "Suggest requirements with AI"}
+              </Button>
+              {cool && (
+                <span className="text-xs text-muted-foreground">
+                  Cooldown active (8s)
+                </span>
+              )}
+            </div>
+
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              The job description text is sent to an AI service, so don&apos;t
+              include personal data. The AI only suggests. You review and edit
+              everything below before saving.
+              {v.job_description.trim().length < 20 &&
+                " Write at least 20 characters of the description first."}
+            </p>
+
+            {aiMsg && (
+              <p
+                role="alert"
+                className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                {aiMsg}
+              </p>
+            )}
+
+            {suggestion && (
+              <div className="space-y-3 rounded-md border bg-card p-3.5">
+                <p className="text-xs font-medium">
+                  AI suggestion – review before using
+                  {suggestion.mode === "mock" && (
+                    <span className="ml-1.5 font-normal text-muted-foreground">
+                      (test mode: keyword matching, not the real AI)
+                    </span>
+                  )}
+                </p>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs text-muted-foreground">Must-have:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestion.must_have.map((s) => (
+                      <Badge key={s} variant="secondary">
+                        {s}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs text-muted-foreground">Nice-to-have:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestion.nice_to_have.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        None suggested
+                      </span>
+                    ) : (
+                      suggestion.nice_to_have.map((s) => (
+                        <Badge key={s} variant="outline">
+                          {s}
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button type="button" size="sm" onClick={useReplace}>
+                    Replace my lists
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={useMerge}
+                  >
+                    Add to my lists
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSuggestion(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base font-semibold">
+            Required &amp; preferred skills
+          </CardTitle>
+          <CardDescription>
+            Define core skills candidates must have and optional bonus skills.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <Label>Must-have skills</Label>
+            <SkillsInput value={skills} onChange={setSkills} />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Nice-to-have skills (optional)</Label>
+            <SkillsInput value={nice} onChange={setNice} />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base font-semibold">
+            Role terms &amp; schedule
+          </CardTitle>
+          <CardDescription>
+            Set seniority, work setup, openings, location, and closing date.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-level">Level</Label>
+              <select
+                id="vacancy-level"
+                value={v.role_level}
+                onChange={set("role_level")}
+                className={selectClassName}
+              >
+                <option value="">Select…</option>
+                <option value="junior">Junior</option>
+                <option value="mid">Mid-level</option>
+                <option value="senior">Senior</option>
+                <option value="lead">Lead</option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-employment">Employment type</Label>
+              <select
+                id="vacancy-employment"
+                value={v.employment_type}
+                onChange={set("employment_type")}
+                className={selectClassName}
+              >
+                <option value="">Select…</option>
+                <option value="full_time">Full-time</option>
+                <option value="part_time">Part-time</option>
+                <option value="contract">Contract</option>
+                <option value="internship">Internship</option>
+              </select>
+            </div>
+
+            {needsDuration && (
+              <div className="space-y-2">
+                <Label htmlFor="vacancy-duration">Duration (months)</Label>
+                <Input
+                  id="vacancy-duration"
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={v.contract_months}
+                  onChange={set("contract_months")}
+                />
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-arrangement">Work arrangement</Label>
+              <select
+                id="vacancy-arrangement"
+                value={v.work_arrangement}
+                onChange={set("work_arrangement")}
+                className={selectClassName}
+              >
+                <option value="">Select…</option>
+                <option value="on_site">On-site</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="remote">Remote</option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-department">Department</Label>
+              <Input
+                id="vacancy-department"
+                value={v.department}
+                onChange={set("department")}
+                placeholder="e.g., Engineering"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-headcount">Openings</Label>
+              <Input
+                id="vacancy-headcount"
+                type="number"
+                min={1}
+                max={50}
+                value={v.headcount}
+                onChange={set("headcount")}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-experience">
+                Minimum experience (years)
+              </Label>
+              <Input
+                id="vacancy-experience"
+                type="number"
+                min={0}
+                max={40}
+                value={v.min_experience_years}
+                onChange={set("min_experience_years")}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vacancy-closing">Closing date</Label>
+              <Input
+                id="vacancy-closing"
+                type="date"
+                min={tomorrow}
+                value={v.closing_date}
+                onChange={set("closing_date")}
+              />
+            </div>
+
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="vacancy-location">
+                Location (for remote roles, the country or region)
+              </Label>
+              <Input
+                id="vacancy-location"
+                value={v.location}
+                onChange={set("location")}
+                placeholder="e.g., Colombo or Remote (Sri Lanka)"
+              />
+            </div>
+          </div>
+
+          {errors.length > 0 && (
+            <ul
+              role="alert"
+              className="list-disc space-y-1 rounded-lg border border-destructive/50 bg-destructive/10 px-6 py-3 text-sm text-destructive"
+            >
+              {errors.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex justify-end pt-2">
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : submitLabel}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }

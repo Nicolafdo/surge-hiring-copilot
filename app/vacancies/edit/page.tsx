@@ -1,10 +1,15 @@
 "use client";
+
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, FileEdit } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
 import VacancyForm, { type VacancyValues } from "@/lib/components/VacancyForm";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 
 type Vac = {
   id: string;
@@ -55,14 +60,54 @@ function EditVacancy() {
       });
   }, [id]);
 
-  if (err)
+  if (err) {
     return (
-      <main className="p-8">
-        <p role="alert">{err}</p>
-        <Link href="/vacancies/">Back</Link>
+      <main className="min-h-screen bg-background text-foreground">
+        <header className="border-b bg-card/50">
+          <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Edit vacancy
+            </h1>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/vacancies/" />}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back
+            </Button>
+          </div>
+        </header>
+        <section className="mx-auto max-w-5xl px-6 py-8">
+          <Card>
+            <CardContent className="py-8">
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {err}
+              </p>
+            </CardContent>
+          </Card>
+        </section>
       </main>
     );
-  if (!vac) return <p className="p-8">Loading…</p>;
+  }
+
+  if (!vac) {
+    return (
+      <main className="min-h-screen bg-background p-6 text-foreground md:p-10">
+        <div className="mx-auto max-w-5xl">
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              Loading…
+            </CardContent>
+          </Card>
+        </div>
+      </main>
+    );
+  }
 
   async function save(v: VacancyValues) {
     const { error } = await supabase.rpc("update_vacancy", {
@@ -92,27 +137,58 @@ function EditVacancy() {
   }
 
   return (
-    <main className="p-8">
-      <h1>Edit vacancy</h1>
-      <VacancyForm
-        initial={{
-          title: vac.title,
-          job_description: vac.job_description,
-          skills: vac.required_skills,
-          location: vac.location,
-          closing_date: vac.closing_date,
-          role_level: vac.role_level,
-          headcount: vac.headcount,
-          employment_type: vac.employment_type,
-          work_arrangement: vac.work_arrangement,
-          department: vac.department,
-          min_experience_years: vac.min_experience_years,
-          contract_months: vac.contract_months,
-          nice_to_have: vac.nice_to_have_skills,
-        }}
-        submitLabel="Save changes"
-        onSubmit={save}
-      />
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card/50">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Surge Global · Hiring Copilot
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <FileEdit className="h-5 w-5 text-muted-foreground" />
+              <h1 className="text-2xl font-semibold tracking-tight">
+                Edit vacancy
+              </h1>
+              <Badge variant="outline">{vac.status}</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Update draft details, skills, and role metadata before publishing.
+            </p>
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/vacancies/" />}
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Back to vacancies
+          </Button>
+        </div>
+      </header>
+
+      <section className="mx-auto max-w-5xl px-6 py-8">
+        <VacancyForm
+          initial={{
+            title: vac.title,
+            job_description: vac.job_description,
+            skills: vac.required_skills,
+            location: vac.location,
+            closing_date: vac.closing_date,
+            role_level: vac.role_level,
+            headcount: vac.headcount,
+            employment_type: vac.employment_type,
+            work_arrangement: vac.work_arrangement,
+            department: vac.department,
+            min_experience_years: vac.min_experience_years,
+            contract_months: vac.contract_months,
+            nice_to_have: vac.nice_to_have_skills,
+          }}
+          submitLabel="Save changes"
+          onSubmit={save}
+        />
+      </section>
     </main>
   );
 }

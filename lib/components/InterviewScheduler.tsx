@@ -1,8 +1,29 @@
 "use client";
+
 import { useCallback, useEffect, useState } from "react";
+import { Calendar, CalendarX, Clock, Search, Users } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { downloadIcs } from "@/lib/ics";
 import { fmtLK, isHttps, lkToIso } from "@/lib/time";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 type Interviewer = { id: string; full_name: string; has_calendar: boolean };
 type Iv = {
@@ -50,6 +71,12 @@ const slotLabel = (iso: string) =>
     hour12: false,
   });
 
+const selectClassName =
+  "flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const textareaClassName =
+  "flex min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 async function errorText(error: unknown): Promise<string> {
   try {
     const res = (error as { context?: Response }).context;
@@ -65,11 +92,16 @@ async function errorText(error: unknown): Promise<string> {
 
 function Where({ text }: { text: string }) {
   return isHttps(text) ? (
-    <a href={text} target="_blank" rel="noopener noreferrer">
+    <a
+      href={text}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-medium underline underline-offset-4 hover:text-primary"
+    >
       {text}
     </a>
   ) : (
-    <>{text}</>
+    <span className="font-medium">{text}</span>
   );
 }
 
@@ -111,7 +143,7 @@ export default function InterviewScheduler({
   }, [load]);
   useEffect(() => {
     setSug(null);
-  }, [sel, mins]); // suggestions are stale once the panel or length changes
+  }, [sel, mins]);
 
   const active = ivs?.find((i) => i.status === "scheduled") ?? null;
   const past = (ivs ?? []).filter((i) => i.status !== "scheduled");
@@ -265,117 +297,183 @@ export default function InterviewScheduler({
     await load();
   }
 
-  if (!ivs) return <p>Loading interview details…</p>;
+  if (!ivs) {
+    return (
+      <p className="py-4 text-sm text-muted-foreground">
+        Loading interview details…
+      </p>
+    );
+  }
 
   return (
-    <section className="my-6 border p-4">
-      <h2>Interview</h2>
+    <div className="space-y-6">
+      <div className="flex items-center gap-2">
+        <Calendar className="h-4 w-4 text-muted-foreground" />
+        <h2 className="text-base font-semibold">Interview</h2>
+      </div>
 
       {active ? (
-        <div>
-          <p>
-            <strong>Scheduled: {fmtLK(active.starts_at)}</strong> (
-            {minutes(active.starts_at, active.ends_at)} minutes)
-          </p>
-          <p>
-            Location: <Where text={active.location} />
-          </p>
-          <p>Panel: {active.panel.join(", ")}</p>
-          <p>
-            <small>
+        <Card className="bg-muted/20">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base font-semibold">
+                Scheduled: {fmtLK(active.starts_at)}
+              </CardTitle>
+              <Badge variant="secondary">
+                {minutes(active.starts_at, active.ends_at)} minutes
+              </Badge>
+            </div>
+            <CardDescription>
               {active.availability_check === "google"
                 ? "Availability was checked against Google Calendar."
                 : "Availability was confirmed manually by HR."}
-            </small>
-          </p>
-          <p>
-            <button
-              type="button"
-              onClick={() =>
-                downloadIcs({
-                  id: active.interview_id,
-                  title: `Interview: ${vacancyTitle}`,
-                  start: active.starts_at,
-                  end: active.ends_at,
-                  location: active.location,
-                  description: `Panel: ${active.panel.join(", ")}`,
-                })
-              }
-            >
-              Add to calendar (.ics)
-            </button>{" "}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setCancelId(active.interview_id);
-                setMsg("");
-              }}
-            >
-              Cancel interview
-            </button>
-          </p>
-          {cancelId === active.interview_id && (
-            <div className="my-2 border p-3">
-              <p>Reason for cancelling (required)</p>
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={2}
-                maxLength={500}
-              />
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <div className="space-y-1">
               <p>
-                <button type="button" disabled={busy} onClick={cancel}>
-                  {busy ? "Saving…" : "Confirm cancellation"}
-                </button>{" "}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setCancelId(null);
-                    setReason("");
-                  }}
-                >
-                  Keep interview
-                </button>
+                <span className="text-muted-foreground">Location:</span>{" "}
+                <Where text={active.location} />
+              </p>
+              <p>
+                <span className="text-muted-foreground">Panel:</span>{" "}
+                <span className="font-medium">{active.panel.join(", ")}</span>
               </p>
             </div>
-          )}
-        </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  downloadIcs({
+                    id: active.interview_id,
+                    title: `Interview: ${vacancyTitle}`,
+                    start: active.starts_at,
+                    end: active.ends_at,
+                    location: active.location,
+                    description: `Panel: ${active.panel.join(", ")}`,
+                  })
+                }
+              >
+                Add to calendar (.ics)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  setCancelId(active.interview_id);
+                  setMsg("");
+                }}
+              >
+                <CalendarX className="mr-1.5 h-3.5 w-3.5" />
+                Cancel interview
+              </Button>
+            </div>
+
+            {cancelId === active.interview_id && (
+              <div className="space-y-3 rounded-lg border border-destructive/40 bg-background p-4">
+                <Label htmlFor="cancel-reason">
+                  Reason for cancelling (required)
+                </Label>
+                <textarea
+                  id="cancel-reason"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  className={textareaClassName}
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={cancel}
+                  >
+                    {busy ? "Saving…" : "Confirm cancellation"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setCancelId(null);
+                      setReason("");
+                    }}
+                  >
+                    Keep interview
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       ) : (
-        <form onSubmit={scheduleManual} noValidate>
-          <p>
-            <small>
-              1) Choose the interviewers and the length. 2) Find times that are
-              free for everyone in Google Calendar. 3) Pick a time, add a
-              location, and book. The system also blocks double bookings of
-              interviewers and the candidate. If an interviewer&apos;s calendar
-              cannot be checked, use the manual option at the bottom.
-            </small>
+        <form onSubmit={scheduleManual} noValidate className="space-y-6">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            1) Choose the interviewers and the length. 2) Find times that are
+            free for everyone in Google Calendar. 3) Pick a time, add a
+            location, and book. The system also blocks double bookings of
+            interviewers and the candidate. If an interviewer&apos;s calendar
+            cannot be checked, use the manual option at the bottom.
           </p>
-          <fieldset>
-            <legend>Interviewers (1 to 5)</legend>
-            {people.length === 0 && <p>No interviewer accounts exist yet.</p>}
-            {people.map((p) => (
-              <p key={p.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={sel.includes(p.id)}
-                    onChange={() => toggle(p.id)}
-                  />{" "}
-                  {p.full_name}
-                </label>
-                {!p.has_calendar && <small> (no calendar connected)</small>}
+
+          <fieldset className="space-y-2.5 rounded-lg border p-4">
+            <legend className="px-1 text-xs font-medium text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5" />
+                Interviewers (1 to 5)
+              </span>
+            </legend>
+            {people.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No interviewer accounts exist yet.
               </p>
-            ))}
+            )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {people.map((p) => (
+                <label
+                  key={p.id}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-3 py-2 text-sm transition-colors hover:bg-accent/40"
+                >
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={sel.includes(p.id)}
+                      onChange={() => toggle(p.id)}
+                      className="h-4 w-4 rounded border-input accent-primary"
+                    />
+                    <span>{p.full_name}</span>
+                  </span>
+                  {!p.has_calendar && (
+                    <Badge variant="outline" className="text-[11px]">
+                      no calendar connected
+                    </Badge>
+                  )}
+                </label>
+              ))}
+            </div>
           </fieldset>
-          <p>
-            <label>
-              Duration{" "}
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="interview-duration">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                  Duration
+                </span>
+              </Label>
               <select
+                id="interview-duration"
                 value={mins}
                 onChange={(e) => setMins(Number(e.target.value))}
+                className={selectClassName}
               >
                 {[30, 45, 60, 90].map((m) => (
                   <option key={m} value={m}>
@@ -383,152 +481,191 @@ export default function InterviewScheduler({
                   </option>
                 ))}
               </select>
-            </label>{" "}
-            <button
+            </div>
+
+            <Button
               type="button"
+              variant="secondary"
               disabled={finding || sel.length === 0}
               onClick={findTimes}
             >
+              <Search className="mr-1.5 h-3.5 w-3.5" />
               {finding ? "Checking calendars…" : "Find available times"}
-            </button>
-          </p>
+            </Button>
+          </div>
 
           {sug && (
-            <div className="my-2 border p-3">
-              <p>
+            <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
+              <div className="flex flex-wrap gap-2 text-xs">
                 {sug.checked.map((c) => (
-                  <span key={c.id}>
+                  <Badge
+                    key={c.id}
+                    variant={c.source === "google" ? "secondary" : "outline"}
+                  >
                     {c.name}:{" "}
                     {c.source === "google"
                       ? "checked in Google Calendar"
                       : "not checked"}
-                    {"  "}
-                  </span>
+                  </Badge>
                 ))}
-              </p>
+              </div>
+
               {sug.google_unreachable && (
-                <p role="alert">
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
                   Google Calendar could not be reached right now.
                 </p>
               )}
+
               {!sug.all_checked && (
-                <p role="alert">
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
                   Some interviewers could not be checked in Google Calendar, so
                   these times are only checked against bookings made in this
                   system. Booking with the Google check is not possible for
                   them. Use the manual option.
                 </p>
               )}
+
               {sug.slots.length === 0 ? (
-                <p>No common free times were found in the next two weeks.</p>
+                <p className="text-sm text-muted-foreground">
+                  No common free times were found in the next two weeks.
+                </p>
               ) : (
-                <>
-                  <p>
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
                     Free times (Mon–Fri, 09:00–17:00 Sri Lanka time). Click one
                     to use it:
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {sug.slots.map((s) => (
-                      <button
+                      <Button
                         type="button"
                         key={s.start}
+                        size="sm"
+                        variant="outline"
                         onClick={() => pick(s)}
                       >
                         {slotLabel(s.start)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
-                </>
+                </div>
               )}
             </div>
           )}
 
-          <p>
-            <label>
-              Date{" "}
-              <input
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="interview-date">Date</Label>
+              <Input
+                id="interview-date"
                 type="date"
                 min={todayLK()}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
-            </label>{" "}
-            <label>
-              Start time{" "}
-              <input
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="interview-time">Start time</Label>
+              <Input
+                id="interview-time"
                 type="time"
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
               />
-            </label>
-          </p>
-          <p>
-            <small>Times are in Sri Lanka time.</small>
-          </p>
-          <p>
-            <label>
-              Venue or meeting link{" "}
-              <input
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="interview-where">Venue or meeting link</Label>
+              <Input
+                id="interview-where"
                 value={where}
                 onChange={(e) => setWhere(e.target.value)}
                 maxLength={300}
-                style={{ width: 320 }}
+                placeholder="https://meet.google.com/... or Meeting Room B"
               />
-            </label>
-          </p>
-          <p>
-            <button type="button" disabled={busy} onClick={bookGoogle}>
+              <p className="text-xs text-muted-foreground">
+                Times are in Sri Lanka time.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <Button type="button" disabled={busy} onClick={bookGoogle}>
               {busy ? "Booking…" : "Book (checked with Google Calendar)"}
-            </button>
-          </p>
-          <hr />
-          <p>
-            <small>
+            </Button>
+          </div>
+
+          <div className="space-y-3 border-t pt-4">
+            <p className="text-xs text-muted-foreground">
               Manual option, only if Google cannot check someone&apos;s
               calendar:
-            </small>
-          </p>
-          <p>
-            <label>
+            </p>
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={(e) => setChecked(e.target.checked)}
-              />{" "}
-              I have checked that the interviewers and the candidate are
-              available at this time
+                className="h-4 w-4 rounded border-input accent-primary"
+              />
+              <span>
+                I have checked that the interviewers and the candidate are
+                available at this time
+              </span>
             </label>
-          </p>
-          <button disabled={busy}>
-            {busy ? "Scheduling…" : "Schedule with manual check"}
-          </button>
+            <Button type="submit" variant="outline" disabled={busy}>
+              {busy ? "Scheduling…" : "Schedule with manual check"}
+            </Button>
+          </div>
         </form>
       )}
-      {msg && <p role="alert">{msg}</p>}
+
+      {msg && (
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {msg}
+        </p>
+      )}
 
       {past.length > 0 && (
-        <>
-          <h3>Earlier interviews</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Was scheduled for</th>
-                <th>Status</th>
-                <th>Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {past.map((i) => (
-                <tr key={i.interview_id}>
-                  <td>{fmtLK(i.starts_at)}</td>
-                  <td>{i.status}</td>
-                  <td>{i.cancel_reason ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+        <div className="space-y-3 border-t pt-5">
+          <h3 className="text-sm font-semibold">Earlier interviews</h3>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Was scheduled for</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Reason</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {past.map((i) => (
+                  <TableRow key={i.interview_id}>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {fmtLK(i.starts_at)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{i.status}</Badge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {i.cancel_reason ?? "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
       )}
-    </section>
+    </div>
   );
 }

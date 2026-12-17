@@ -1,10 +1,36 @@
 "use client";
+
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import {
+  ArrowLeft,
+  ExternalLink,
+  FileText,
+  Sparkles,
+  Target,
+  UserCheck,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import RoleGuard from "@/lib/components/RoleGuard";
 import { BASIS, CV_CHECK, OUTCOME, STAGE, VERDICT } from "@/lib/labels";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 type Profile = {
   summary: string;
@@ -67,6 +93,9 @@ const LABEL = (to: string) =>
         ? "Undo invitation"
         : to;
 
+const textareaClassName =
+  "flex min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 function friendly(m: string) {
   const s = m.toLowerCase();
   if (s.includes("not allowed"))
@@ -74,6 +103,14 @@ function friendly(m: string) {
   if (s.includes("reason is required"))
     return "A reason is required for this move.";
   return "Could not save your decision. Please try again.";
+}
+
+function verdictBadgeVariant(
+  verdict: MatchRow["verdict"],
+): "default" | "secondary" | "outline" | "destructive" {
+  if (verdict === "met") return "secondary";
+  if (verdict === "partial") return "outline";
+  return "destructive";
 }
 
 function Detail() {
@@ -153,180 +190,405 @@ function Detail() {
     setCvUrl(data.signedUrl);
   }
 
-  if (state === "loading") return <p className="p-8">Loading…</p>;
-  if (state === "missing" || !c)
+  if (state === "loading") {
     return (
-      <main className="p-8">
-        <p role="alert">Candidate not available.</p>
-        <Link href="/shortlists/">Back</Link>
+      <main className="min-h-screen bg-background p-6 text-foreground md:p-10">
+        <div className="mx-auto max-w-6xl">
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              Loading…
+            </CardContent>
+          </Card>
+        </div>
       </main>
     );
+  }
+
+  if (state === "missing" || !c) {
+    return (
+      <main className="min-h-screen bg-background text-foreground">
+        <header className="border-b bg-card/50">
+          <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Candidate review
+            </h1>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/shortlists/" />}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back
+            </Button>
+          </div>
+        </header>
+        <section className="mx-auto max-w-6xl px-6 py-8">
+          <Card>
+            <CardContent className="py-8">
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                Candidate not available.
+              </p>
+            </CardContent>
+          </Card>
+        </section>
+      </main>
+    );
+  }
 
   const prof = c.ai_profile;
   const m = c.match;
 
   return (
-    <main className="p-8">
-      <p>
-        <Link href={`/shortlists/vacancy/?id=${c.vacancy_id}`}>
-          ← Shortlist for {c.vacancy_title}
-        </Link>
-      </p>
-      <h1>{c.full_name}</h1>
-      <p>
-        <strong>Stage: {STAGE[c.status] ?? c.status}</strong>
-      </p>
-
-      <h2>HR screening</h2>
-      {c.outcomes.length === 0 ? (
-        <p>No screening notes.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Outcome</th>
-              <th>Basis</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {c.outcomes.map((o, i) => (
-              <tr key={i}>
-                <td>{new Date(o.recorded_at).toLocaleString()}</td>
-                <td>{OUTCOME[o.outcome] ?? o.outcome}</td>
-                <td>{BASIS[o.basis] ?? o.basis}</td>
-                <td>{o.notes}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      <h2>Requirement match</h2>
-      {!m ? (
-        <p>
-          No AI match for this candidate (declined AI or not matched). Review
-          the CV and HR notes.
-        </p>
-      ) : (
-        <>
-          <p>
-            <strong>Match score: {Number(m.score).toFixed(2)} / 100</strong>{" "}
-            (must-have {m.must_met}/{m.must_total} · nice-to-have {m.nice_met}/
-            {m.nice_total}). Decision support only.
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Requirement</th>
-                <th>Type</th>
-                <th>Result</th>
-                <th>Evidence from the CV</th>
-              </tr>
-            </thead>
-            <tbody>
-              {m.results.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.requirement}</td>
-                  <td>{r.kind === "must" ? "Must-have" : "Nice-to-have"}</td>
-                  <td>{VERDICT[r.verdict]}</td>
-                  <td>
-                    {r.evidence ? <em>&ldquo;{r.evidence}&rdquo;</em> : "—"}
-                    {r.flag && (
-                      <div>
-                        <small>{r.flag}</small>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-
-      {prof && (
-        <>
-          <h2>AI profile (anonymised)</h2>
-          <p>
-            <em>AI-generated. Check it against the CV.</em>
-          </p>
-          {prof.summary && <p>{prof.summary}</p>}
-          {prof.total_experience_years !== null && (
-            <p>Total experience: about {prof.total_experience_years} years</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {prof.skills.map((s) => (
-              <span key={s} className="rounded-full border px-3 py-1 text-sm">
-                {s}
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card/50">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Surge Global · Hiring Copilot
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {c.full_name}
+              </h1>
+              <Badge variant="outline">{STAGE[c.status] ?? c.status}</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Shortlisted for{" "}
+              <span className="font-medium text-foreground">
+                {c.vacancy_title}
               </span>
-            ))}
+            </p>
           </div>
-          {prof.education.length > 0 && (
-            <ul>
-              {prof.education.map((e, i) => (
-                <li key={i}>
-                  {e.level}
-                  {e.field && ` – ${e.field}`}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
 
-      <h2>CV</h2>
-      <p>
-        {c.cv_filename} · safety check: {CV_CHECK[c.cv_status] ?? c.cv_status}
-      </p>
-      {cvUrl ? (
-        <p>
-          <a href={cvUrl} target="_blank" rel="noopener noreferrer">
-            Open CV (link valid for 1 minute)
-          </a>
-        </p>
-      ) : (
-        <p>
-          <button onClick={prepareCv}>Get CV link</button>
-        </p>
-      )}
-
-      <h2>Your decision</h2>
-      {moves.length === 0 && <p>No decision is available at this stage.</p>}
-      {!pending &&
-        moves.map((mv) => (
-          <button key={mv.to_stage} disabled={busy} onClick={() => choose(mv)}>
-            {LABEL(mv.to_stage)}
-          </button>
-        ))}
-      {pending && (
-        <div className="my-4 border p-4">
-          <p>Reason (required) for: {LABEL(pending.to_stage)}</p>
-          <textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={1000}
-            rows={3}
-          />
-          <p>
-            <button disabled={busy} onClick={() => doMove(pending)}>
-              {busy ? "Saving…" : "Confirm"}
-            </button>{" "}
-            <button
-              disabled={busy}
-              onClick={() => {
-                setPending(null);
-                setReason("");
-                setMsg("");
-              }}
-            >
-              Cancel
-            </button>
-          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href={`/shortlists/vacancy/?id=${c.vacancy_id}`} />}
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Shortlist for {c.vacancy_title}
+          </Button>
         </div>
-      )}
-      {msg && <p role="alert">{msg}</p>}
+      </header>
+
+      <div className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+        {/* HR Screening */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-base font-semibold">
+                HR screening
+              </CardTitle>
+            </div>
+            <CardDescription>
+              Screening outcomes and notes recorded by HR.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {c.outcomes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No screening notes.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>When</TableHead>
+                      <TableHead>Outcome</TableHead>
+                      <TableHead>Basis</TableHead>
+                      <TableHead>Notes</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {c.outcomes.map((o, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="tabular-nums text-muted-foreground">
+                          {new Date(o.recorded_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">
+                            {OUTCOME[o.outcome] ?? o.outcome}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {BASIS[o.basis] ?? o.basis}
+                        </TableCell>
+                        <TableCell className="text-sm">{o.notes}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Requirement Match */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Target className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-base font-semibold">
+                Requirement match
+              </CardTitle>
+            </div>
+            <CardDescription>
+              Decision support only — review evidence against the CV.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!m ? (
+              <p className="text-sm text-muted-foreground">
+                No AI match for this candidate (declined AI or not matched).
+                Review the CV and HR notes.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">
+                    Match score:{" "}
+                    <span className="font-mono tabular-nums">
+                      {Number(m.score).toFixed(2)} / 100
+                    </span>
+                  </p>
+                  <p className="text-xs tabular-nums text-muted-foreground">
+                    Must-have {m.must_met}/{m.must_total} · Nice-to-have{" "}
+                    {m.nice_met}/{m.nice_total} · Decision support only.
+                  </p>
+                </div>
+
+                <div className="overflow-x-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Requirement</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Result</TableHead>
+                        <TableHead>Evidence from the CV</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {m.results.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-medium">
+                            {r.requirement}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {r.kind === "must" ? "Must-have" : "Nice-to-have"}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={verdictBadgeVariant(r.verdict)}>
+                              {VERDICT[r.verdict]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {r.evidence ? (
+                              <span className="italic text-muted-foreground">
+                                &ldquo;{r.evidence}&rdquo;
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                            {r.flag && (
+                              <div className="mt-1 text-xs text-destructive">
+                                {r.flag}
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* AI Profile (Anonymised) */}
+        {prof && (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-base font-semibold">
+                  AI profile (anonymised)
+                </CardTitle>
+              </div>
+              <CardDescription>
+                AI-generated. Check it against the CV.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {prof.summary && (
+                <p className="text-sm leading-relaxed">{prof.summary}</p>
+              )}
+              {prof.total_experience_years !== null && (
+                <p className="text-sm text-muted-foreground">
+                  Total experience:{" "}
+                  <span className="font-medium text-foreground">
+                    about {prof.total_experience_years} years
+                  </span>
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {prof.skills.map((s) => (
+                  <Badge key={s} variant="secondary">
+                    {s}
+                  </Badge>
+                ))}
+              </div>
+              {prof.education.length > 0 && (
+                <ul className="list-disc space-y-1 pl-5 text-sm">
+                  {prof.education.map((e, i) => (
+                    <li key={i}>
+                      {e.level}
+                      {e.field && ` – ${e.field}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* CV */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-base font-semibold">CV</CardTitle>
+            </div>
+            <CardDescription>
+              Resume file and safety check status.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{c.cv_filename}</span>
+              <Badge
+                variant={
+                  c.cv_status === "valid"
+                    ? "secondary"
+                    : c.cv_status === "held"
+                      ? "destructive"
+                      : "outline"
+                }
+              >
+                {CV_CHECK[c.cv_status] ?? c.cv_status}
+              </Badge>
+            </div>
+            {cvUrl ? (
+              <a
+                href={cvUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium underline underline-offset-4 hover:text-primary"
+              >
+                Open CV (link valid for 1 minute)
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            ) : (
+              <Button size="sm" variant="outline" onClick={prepareCv}>
+                Get CV link
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Decision */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base font-semibold">
+              Your decision
+            </CardTitle>
+            <CardDescription>
+              Invite the candidate to interview or record a decision.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {moves.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No decision is available at this stage.
+              </p>
+            )}
+            {!pending && moves.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {moves.map((mv) => (
+                  <Button
+                    key={mv.to_stage}
+                    type="button"
+                    size="sm"
+                    variant={
+                      mv.to_stage === "not_selected"
+                        ? "destructive"
+                        : mv.to_stage === "hr_shortlisted"
+                          ? "outline"
+                          : "default"
+                    }
+                    disabled={busy}
+                    onClick={() => choose(mv)}
+                  >
+                    {LABEL(mv.to_stage)}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {pending && (
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
+                <p className="text-sm font-medium">
+                  Reason (required) for: {LABEL(pending.to_stage)}
+                </p>
+                <textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  className={textareaClassName}
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => doMove(pending)}
+                  >
+                    {busy ? "Saving…" : "Confirm"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setPending(null);
+                      setReason("");
+                      setMsg("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+            {msg && (
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {msg}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </main>
   );
 }

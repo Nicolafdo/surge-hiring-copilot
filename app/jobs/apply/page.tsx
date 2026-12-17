@@ -1,11 +1,30 @@
 "use client";
+
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { z } from "zod";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  FileUp,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import RoleGuard from "@/lib/components/RoleGuard";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 type Notice = { version: string; body: string };
 type Job = { id: string; title: string; closing_date: string };
@@ -178,7 +197,6 @@ function ApplyForm() {
       return;
     }
     try {
-      // file safety check; the result is for HR and is not shown to the candidate
       await supabase.functions.invoke("validate-cv", {
         body: { application_id: appId },
       });
@@ -190,129 +208,336 @@ function ApplyForm() {
     setState("done");
   }
 
-  if (state === "loading") return <p className="p-8">Loading…</p>;
-  if (state === "unavailable" || !job || !notice)
+  if (state === "loading") {
     return (
-      <main className="p-8">
-        <p role="alert">This vacancy is not available.</p>
-        <Link href="/jobs/">Back to vacancies</Link>
+      <main className="min-h-screen bg-background p-6 text-foreground md:p-10">
+        <div className="mx-auto max-w-3xl">
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              Loading…
+            </CardContent>
+          </Card>
+        </div>
       </main>
     );
-  if (state === "done")
+  }
+
+  if (state === "unavailable" || !job || !notice) {
     return (
-      <main className="p-8">
-        <h1>Application submitted</h1>
-        <p>
-          Thank you. Your application for {job.title} was received. Reference:{" "}
-          {ref}
-        </p>
-        <p>
-          {consent === "yes"
-            ? "You agreed to AI-assisted screening. Your CV will be anonymised before the AI sees it."
-            : "You chose manual review. An HR team member will read your CV."}
-        </p>
-        <Link href="/jobs/">Back to vacancies</Link>
+      <main className="min-h-screen bg-background text-foreground">
+        <header className="border-b bg-card/50">
+          <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
+            <h1 className="text-2xl font-semibold tracking-tight">Apply</h1>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/jobs/" />}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to vacancies
+            </Button>
+          </div>
+        </header>
+        <section className="mx-auto max-w-3xl px-6 py-8">
+          <Card>
+            <CardContent className="py-8">
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                This vacancy is not available.
+              </p>
+            </CardContent>
+          </Card>
+        </section>
       </main>
     );
-  if (alreadyApplied)
+  }
+
+  if (state === "done") {
     return (
-      <main className="p-8">
-        <h1>{job.title}</h1>
-        <p>You have already applied for this vacancy.</p>
-        <Link href="/jobs/">Back to vacancies</Link>
+      <main className="min-h-screen bg-background text-foreground">
+        <header className="border-b bg-card/50">
+          <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
+            <div className="space-y-1">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Surge Global · Hiring Copilot
+              </p>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                Application submitted
+              </h1>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/jobs/" />}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to vacancies
+            </Button>
+          </div>
+        </header>
+
+        <section className="mx-auto max-w-3xl px-6 py-8">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                <CardTitle className="text-lg font-semibold">
+                  Application received
+                </CardTitle>
+              </div>
+              <CardDescription>
+                Thank you. Your application for{" "}
+                <span className="font-medium text-foreground">{job.title}</span>{" "}
+                was received.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">Reference:</span>
+                <Badge variant="outline" className="font-mono">
+                  {ref}
+                </Badge>
+              </div>
+              <p className="text-muted-foreground">
+                {consent === "yes"
+                  ? "You agreed to AI-assisted screening. Your CV will be anonymised before the AI sees it."
+                  : "You chose manual review. An HR team member will read your CV."}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/jobs/" />}
+              >
+                Back to vacancies
+              </Button>
+            </CardContent>
+          </Card>
+        </section>
       </main>
     );
+  }
+
+  if (alreadyApplied) {
+    return (
+      <main className="min-h-screen bg-background text-foreground">
+        <header className="border-b bg-card/50">
+          <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {job.title}
+            </h1>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/jobs/" />}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to vacancies
+            </Button>
+          </div>
+        </header>
+        <section className="mx-auto max-w-3xl px-6 py-8">
+          <Card>
+            <CardContent className="space-y-4 py-8 text-sm">
+              <p className="text-muted-foreground">
+                You have already applied for this vacancy.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/jobs/" />}
+              >
+                Back to vacancies
+              </Button>
+            </CardContent>
+          </Card>
+        </section>
+      </main>
+    );
+  }
 
   return (
-    <main className="p-8">
-      <p>
-        <Link href={`/jobs/view/?id=${job.id}`}>← Back to the vacancy</Link>
-      </p>
-      <h1>Apply: {job.title}</h1>
-      <p>Applications close on {job.closing_date}.</p>
-      <form onSubmit={submit} noValidate>
-        <p>
-          <label>
-            Full name{" "}
-            <input
-              value={f.full_name}
-              onChange={(e) => setF({ ...f, full_name: e.target.value })}
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            Email{" "}
-            <input
-              type="email"
-              value={f.email}
-              onChange={(e) => setF({ ...f, email: e.target.value })}
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            Phone{" "}
-            <input
-              value={f.phone}
-              onChange={(e) => setF({ ...f, phone: e.target.value })}
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            CV (PDF or DOCX, up to 5 MB)
-            <br />
-            <input type="file" accept=".pdf,.docx" onChange={pickFile} />
-          </label>
-        </p>
-        {fileErr && <p role="alert">{fileErr}</p>}
-        {file && !fileErr && (
-          <p>
-            <small>Selected: {file.name}</small>
-          </p>
-        )}
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card/50">
+        <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Surge Global · Hiring Copilot
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Apply: {job.title}
+            </h1>
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Applications close on {job.closing_date}.
+            </p>
+          </div>
 
-        <section className="my-4 border p-4">
-          <p className="whitespace-pre-wrap">{notice.body}</p>
-          <p>
-            <small>Notice version: {notice.version}</small>
-          </p>
-          <p>
-            <label>
-              <input
-                type="radio"
-                name="consent"
-                checked={consent === "yes"}
-                onChange={() => setConsent("yes")}
-              />{" "}
-              Yes, I agree to AI-assisted screening
-            </label>
-          </p>
-          <p>
-            <label>
-              <input
-                type="radio"
-                name="consent"
-                checked={consent === "no"}
-                onChange={() => setConsent("no")}
-              />{" "}
-              No, I prefer manual review only
-            </label>
-          </p>
-        </section>
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href={`/jobs/view/?id=${job.id}`} />}
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Back to the vacancy
+          </Button>
+        </div>
+      </header>
 
-        {errors.length > 0 && (
-          <ul role="alert">
-            {errors.map((m) => (
-              <li key={m}>{m}</li>
-            ))}
-          </ul>
-        )}
-        <button disabled={busy}>
-          {busy ? "Submitting…" : "Submit application"}
-        </button>
-      </form>
+      <section className="mx-auto max-w-3xl px-6 py-8">
+        <form onSubmit={submit} noValidate className="space-y-6">
+          {/* Candidate Details */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <User className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-base font-semibold">
+                  Your details
+                </CardTitle>
+              </div>
+              <CardDescription>
+                Contact information associated with your application.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="apply-name">Full name</Label>
+                <Input
+                  id="apply-name"
+                  value={f.full_name}
+                  onChange={(e) => setF({ ...f, full_name: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="apply-email">Email</Label>
+                <Input
+                  id="apply-email"
+                  type="email"
+                  value={f.email}
+                  onChange={(e) => setF({ ...f, email: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="apply-phone">Phone</Label>
+                <Input
+                  id="apply-phone"
+                  value={f.phone}
+                  onChange={(e) => setF({ ...f, phone: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* CV Upload */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <FileUp className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-base font-semibold">CV</CardTitle>
+              </div>
+              <CardDescription>CV (PDF or DOCX, up to 5 MB)</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Input
+                id="apply-cv"
+                type="file"
+                accept=".pdf,.docx"
+                onChange={pickFile}
+                className="cursor-pointer file:mr-3 file:rounded-md file:border file:border-input file:bg-muted file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground"
+              />
+              {fileErr && (
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  {fileErr}
+                </p>
+              )}
+              {file && !fileErr && (
+                <p className="text-xs text-muted-foreground">
+                  Selected:{" "}
+                  <span className="font-medium text-foreground">
+                    {file.name}
+                  </span>
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* AI Consent Notice */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                  <CardTitle className="text-base font-semibold">
+                    Screening consent
+                  </CardTitle>
+                </div>
+                <Badge variant="outline">
+                  Notice version: {notice.version}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border bg-muted/20 p-4">
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                  {notice.body}
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border/60 bg-background/60 px-3.5 py-2.5 text-sm transition-colors hover:bg-accent/40">
+                  <input
+                    type="radio"
+                    name="consent"
+                    checked={consent === "yes"}
+                    onChange={() => setConsent("yes")}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  <span>Yes, I agree to AI-assisted screening</span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border/60 bg-background/60 px-3.5 py-2.5 text-sm transition-colors hover:bg-accent/40">
+                  <input
+                    type="radio"
+                    name="consent"
+                    checked={consent === "no"}
+                    onChange={() => setConsent("no")}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  <span>No, I prefer manual review only</span>
+                </label>
+              </div>
+            </CardContent>
+          </Card>
+
+          {errors.length > 0 && (
+            <ul
+              role="alert"
+              className="list-disc space-y-1 rounded-lg border border-destructive/50 bg-destructive/10 px-6 py-3 text-sm text-destructive"
+            >
+              {errors.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex items-center justify-end gap-3">
+            <Button type="submit" disabled={busy}>
+              {busy ? "Submitting…" : "Submit application"}
+            </Button>
+          </div>
+        </form>
+      </section>
     </main>
   );
 }
