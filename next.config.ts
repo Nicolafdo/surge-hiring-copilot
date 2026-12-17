@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   basePath: isProd ? `/${repo}` : "", // Pages serves at /repo-name
   images: { unoptimized: true },
   trailingSlash: true,
+  turbopack: {
+    root: process.cwd(),
+  },
 };
 
 export default nextConfig;
